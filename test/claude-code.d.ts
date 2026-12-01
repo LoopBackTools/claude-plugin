@@ -1,9 +1,11 @@
 /**
  * The part of Claude Code's mods API the mod uses, as the types Claude Code 2.1.332 writes for a mod
  * say it (`.claude-plugin/types/claude-code/index.d.ts`), which it writes on the machine it runs on and
- * publishes in no package.
+ * publishes in no package. So it is a copy: when `engines` in plugin.json moves to a later Claude
+ * Code, copy the parts the mod uses again from the file that version writes, and name the version
+ * here.
  */
-import type { JsonObject } from "../hooks/json.ts";
+import type { JsonObject } from "../plugin/hooks/json.ts";
 
 /** Claude Code's answer to connecting an MCP server: the name it runs under, or why it doesn't. */
 export type McpConnectResult =

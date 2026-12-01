@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+*.tsbuildinfo
+.DS_Store
+
+# local tooling
+.claude/
+.idea/
+.vscode/*
+!.vscode/extensions.json

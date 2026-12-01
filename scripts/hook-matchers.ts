@@ -79,6 +79,6 @@ export const syncMatchers = (text: string): string => {
 };
 
 if (import.meta.main) {
-	const path = join(import.meta.dirname, "..", "hooks", "hooks.json");
+	const path = join(import.meta.dirname, "..", "plugin", "hooks", "hooks.json");
 	writeFileSync(path, syncMatchers(readFileSync(path, "utf8")));
 }

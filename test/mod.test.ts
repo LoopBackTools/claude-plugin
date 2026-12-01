@@ -22,8 +22,8 @@ import type {
 } from "claude-code";
 import { Exit, Predicate, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { JsonObject } from "../hooks/json.ts";
-import { register } from "../hooks/register.ts";
+import type { JsonObject } from "../plugin/hooks/json.ts";
+import { register } from "../plugin/hooks/register.ts";
 
 /**
  * The mod, run as Claude Code runs it: its hooks registered on the events they name, each event passed
@@ -98,7 +98,7 @@ const projectSh = (cwd: string) =>
 			"-c",
 			'source "$1" && project_of "$2"',
 			"_",
-			join(import.meta.dirname, "..", "hooks", "project.sh"),
+			join(import.meta.dirname, "..", "plugin", "hooks", "project.sh"),
 			JSON.stringify({ cwd }),
 		],
 		{ encoding: "utf8" },

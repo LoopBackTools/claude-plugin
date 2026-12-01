@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_VERSIONS } from "@loopbacktools/contract";
@@ -25,7 +34,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * real repositories, whose stdout is what Claude Code reads.
  */
 
-const pluginFolder = join(import.meta.dirname, "..");
+/** The repository, which holds the plugin's README and CHANGELOG beside its marketplace. */
+const repository = join(import.meta.dirname, "..");
+
+/** The plugin as Claude Code installs it: the marketplace's `./plugin`, and nothing else. */
+const pluginFolder = join(repository, "plugin");
+
 const hooksFolder = join(pluginFolder, "hooks");
 
 /**
@@ -270,7 +284,7 @@ describe("every hook that calls Loopback", () => {
 	// SAFETY: hooks.json is the plugin's own config, in Claude Code's hooks shape.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's hooks.json, read as this shape; checking it would add a refusal.
 	const config = JSON.parse(readFileSync(join(hooksFolder, "hooks.json"), "utf8")) as {
-		hooks: Record<string, Array<{ hooks: Array<JsonObject> }>>;
+		hooks: Record<string, Array<{ matcher?: string; hooks: Array<JsonObject> }>>;
 		modules: ReadonlyArray<string>;
 	};
 
@@ -293,6 +307,18 @@ describe("every hook that calls Loopback", () => {
 			"review_plan",
 		]);
 		expect(called.filter((tool) => !HIDDEN_OPERATIONS.includes(tool))).toEqual([]);
+	});
+
+	it("tells a session as it starts from every source Claude Code names, a fork among them, and only those", () => {
+		const [start] = config.hooks["SessionStart"] ?? [];
+
+		for (const source of ["startup", "resume", "clear", "compact", "fork"]) {
+			expect(matches(start?.matcher, source), source).toBe(true);
+		}
+
+		for (const word of ["restart", "forked", "startup-x"]) {
+			expect(matches(start?.matcher, word), word).toBe(false);
+		}
 	});
 
 	it("is on an event that waits for the person, or that a call was blocked: the mod does the rest", () => {
@@ -437,7 +463,7 @@ describe("the MCP server the plugin brings", () => {
 	// mod hooks tool.judge, which 2.1.326 brought: so the plugin asks for that build or later, which
 	// Claude Code honours from 2.1.323, and says so.
 	it("asks for the Claude Code its mod's events need, and says so", () => {
-		const changelog = readFileSync(join(pluginFolder, "..", "..", "CHANGELOG.md"), "utf8");
+		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 		const readme = readFileSync(join(pluginFolder, "README.md"), "utf8");
 
 		expect(manifest.engines).toEqual({ "claude-code": ">=2.1.326" });
@@ -455,7 +481,7 @@ describe("the MCP server the plugin brings", () => {
 	});
 
 	it("comes with plugin 0.8.4, the version the CHANGELOG gives", () => {
-		const changelog = readFileSync(join(pluginFolder, "..", "..", "CHANGELOG.md"), "utf8");
+		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 
 		expect(manifest.version).toBe("0.8.4");
 		expect(changelog).toContain(`The Claude Code plugin is ${manifest.version}.`);
@@ -854,4 +880,63 @@ describe("when auto mode's classifier blocks a call", () => {
 			});
 		},
 	);
+});
+
+/**
+ * A folder of every command on this machine's PATH but `jq`, each linked by its name, so a hook run
+ * with it as its PATH finds all it needs but `jq`, as on a machine without it.
+ */
+const withoutJq = () => {
+	const bin = mkdtempSync(join(tmpdir(), "loopback-no-jq-"));
+	const linked = new Set(["jq"]);
+
+	for (const folder of (process.env["PATH"] ?? "").split(":").filter((path) => path !== "")) {
+		const names = (() => {
+			try {
+				return readdirSync(folder);
+			} catch {
+				return [];
+			}
+		})();
+
+		for (const name of names.filter((each) => !linked.has(each))) {
+			linked.add(name);
+			symlinkSync(join(folder, name), join(bin, name));
+		}
+	}
+
+	return bin;
+};
+
+describe("without jq on the PATH", () => {
+	let bin: string;
+
+	beforeAll(() => {
+		bin = withoutJq();
+	});
+
+	afterAll(() => rmSync(bin, { recursive: true, force: true }));
+
+	it("says so as the session starts, once, and tells the agent nothing it can't keep", () => {
+		const output = run(
+			"session-context.sh",
+			{ cwd: checkout, hook_event_name: "SessionStart", source: "startup" },
+			{ PATH: bin, CLAUDE_CONFIG_DIR: account(undefined) },
+		);
+
+		expect(output).toEqual({
+			systemMessage:
+				"Loopback's plugin needs jq on your PATH: install it, then restart Claude Code.",
+		});
+	});
+
+	it("leaves a Loopback tool's call to Claude Code's own check, saying nothing", () => {
+		expect(
+			run(
+				"allow-loopback.sh",
+				{ hook_event_name: "PreToolUse", tool_name: `${OWN}ask_question`, tool_input: {} },
+				{ PATH: bin },
+			),
+		).toBeUndefined();
+	});
 });

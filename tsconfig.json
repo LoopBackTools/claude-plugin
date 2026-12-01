@@ -1,10 +1,33 @@
 {
-	"extends": "../../tsconfig.base.json",
+	"$schema": "https://json.schemastore.org/tsconfig",
 	"compilerOptions": {
+		"target": "ES2024",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"moduleDetection": "force",
+		"lib": ["ES2024"],
 		// The tests run the hooks as Claude Code does, as processes in real repositories.
 		"types": ["node"],
 		// Claude Code gives a mod its types as it loads it, by this name, and publishes them nowhere else.
-		"paths": { "claude-code": ["./test/claude-code.d.ts"] }
+		"paths": { "claude-code": ["./test/claude-code.d.ts"] },
+
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"noImplicitOverride": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"allowUnreachableCode": false,
+		"exactOptionalPropertyTypes": true,
+
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"allowImportingTsExtensions": true,
+		"resolveJsonModule": true,
+		"skipLibCheck": true,
+		"forceConsistentCasingInFileNames": true,
+
+		"noEmit": true
 	},
-	"include": ["hooks", "test", "scripts"]
+	"include": ["plugin/hooks", "test", "scripts", "vitest.config.ts"]
 }

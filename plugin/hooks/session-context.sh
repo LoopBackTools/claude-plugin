@@ -1,23 +1,32 @@
 #!/usr/bin/env bash
-# Tells the agent, as its session starts, that the person answers from Loopback, and how to tell when
-# Loopback isn't connected. When to use each tool is in the tool's own description.
+# Tells the agent, as its session starts, that the person answers from Loopback, and how to tell
+# when Loopback isn't connected. When to use each tool is in the tool's own description.
 #
 # It also tells the person, and the agent, of an MCP server of their own named loopback, from before
-# the plugin brought Loopback's. Claude Code connects one server per deployment, one the person added
-# before a plugin's, so where both reach the same Loopback the plugin's server, the one every hook
-# calls, is left out and the hooks reach nothing. Their own is found where `claude mcp add` writes it:
-# the account's .claude.json for user scope, under the project there for local scope, and the
-# project's .mcp.json for project scope.
+# the plugin brought Loopback's. Claude Code connects one server per deployment, one the person
+# added before a plugin's, so where both reach the same Loopback the plugin's server, the one every
+# hook calls, is left out and the hooks reach nothing. Their own is found where `claude mcp add`
+# writes it: the account's .claude.json for user scope, under the project there for local scope, and
+# the project's .mcp.json for project scope.
 set -euo pipefail
-source "$(dirname "$0")/project.sh"
+
+# Every hook reads its event with jq: without it, the person is told once, and the session starts as
+# it would without the plugin.
+command -v jq >/dev/null || {
+	printf '%s\n' '{"systemMessage":"Loopback'\''s plugin needs jq on your PATH: install it, then restart Claude Code."}'
+	exit 0
+}
+
+# shellcheck source=project.sh
+source "$(dirname "${BASH_SOURCE[0]}")/project.sh"
 
 input=$(cat)
 project=$(project_of "$input")
 
 connection="The tools come from the MCP server the Loopback plugin brings, plugin:loopback:loopback: mcp__plugin_loopback_loopback__ask_question and the rest. If this session has none of them, Loopback isn't connected here: ask in your reply instead, and tell the person it isn't connected."
 
-# The person's ask_in_loopback switch (plugin.json), which Claude Code exports to its hooks: off, they
-# answer questions here, and Loopback has the rest.
+# The person's ask_in_loopback switch (plugin.json), which Claude Code exports to its hooks: off,
+# they answer questions here, and Loopback has the rest.
 if [[ "${CLAUDE_PLUGIN_OPTION_ASK_IN_LOOPBACK:-true}" =~ ^(false|0)$ ]]; then
 	context="The person answers your questions here, in this conversation. Reach them through Loopback's tools, with project: \"$project\" in every call, for work to review, something they need to do, or news while they're away. Each tool's description says when to use it. $connection"
 else

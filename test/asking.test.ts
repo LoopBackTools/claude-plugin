@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asks } from "../hooks/asking.ts";
+import { asks } from "../plugin/hooks/asking.ts";
 
 /** When a message asks the person something: what the mod reads to tell a turn that ended asking. */
 
