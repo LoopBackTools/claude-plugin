@@ -10,8 +10,16 @@
 	},
 	"homepage": "https://loopback.tools",
 	"repository": "https://github.com/LoopBackTools/claude-plugin",
+	"privacyPolicyUrl": "https://app.loopback.tools/privacy",
 	"license": "MIT",
-	"keywords": ["human-in-the-loop", "mcp", "questions", "review", "plan-mode", "permissions"],
+	"keywords": [
+		"human-in-the-loop",
+		"mcp",
+		"questions",
+		"review",
+		"plan-mode",
+		"permissions"
+	],
 	"userConfig": {
 		"mcp_url": {
 			"type": "string",

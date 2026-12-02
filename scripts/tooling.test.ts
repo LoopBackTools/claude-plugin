@@ -11,10 +11,10 @@ import { describe, expect, it } from "vitest";
  * committed does. A change to a folder is made in every repository at once, and each one's pin moves
  * with it.
  *
- * - `tools/oxlint/anti-slop`: the Oxlint plugins of dmmulroy/anti-slop (MIT, Dillon Mulroy), as the
- *   install-anti-slop skill installs them. Its pin is the tree of that repository's
- *   `skills/install-anti-slop/assets/anti-slop`, the skill's own copy, so the folder is upstream's
- *   byte for byte, with nothing added. Where it came from is in `tools/oxlint/UPSTREAM.md`.
+ * - `tools/oxlint/anti-slop`: the Oxlint plugins of dmmulroy/anti-slop (MIT, Dillon Mulroy). Its pin
+ *   is the tree of that repository's `skills/install-anti-slop/assets/anti-slop`, the copy it ships,
+ *   so the folder is upstream's byte for byte, with nothing added. Where it came from is in
+ *   `tools/oxlint/UPSTREAM.md`.
  * - `tools/architecture`: the import reader the architecture rules read imports through.
  */
 const PINNED = {
