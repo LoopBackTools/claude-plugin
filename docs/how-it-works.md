@@ -54,9 +54,9 @@ Loopback's agent tools are allowed without asking you. They write only to your L
 asking your permission for one would only ask you twice. What they write reaches you, and everyone
 you shared that ask with: an update on a shared ask reaches your colleagues too. The five tools only
 the plugin calls (`review_plan`, `ask_permission`, `permission_denied`, `terminal_answered` and
-`session_project`) are not: the agent never calls them, and the first three are kept from it. Nor is
-a command a Loopback tool hands back, such as the upload `create_upload` gives. One hook allows the
-agent tools twice, from one list:
+`session_project`) are not, and the agent has no use for them. Nor is a command a Loopback tool
+hands back, such as the upload `create_upload` gives. One hook allows the agent tools twice, from
+one list:
 
 - **Before Claude Code's own check** (PreToolUse), so in auto mode its classifier never judges one.
   Without this, it blocks an agent's update to you as unsanctioned communication.
@@ -70,7 +70,15 @@ The tools, by who calls them:
   `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox`. Each tool's description
   says when to use it.
 - **The plugin:** `review_plan`, `ask_permission`, `permission_denied`, `terminal_answered` and
-  `session_project`. Agents don't call these.
+  `session_project`.
+  - Loopback lists `review_plan`, `ask_permission` and `permission_denied` as for the app alone
+    (`_meta.ui.visibility: ["app"]`). Claude Code honours that, keeping them from the model, and the
+    plugin's hooks still call them.
+  - `terminal_answered` and `session_project` stay listed, because the plugin's mod calls them, and
+    Claude Code doesn't let a mod call a hidden tool.
+  - A client that doesn't read `_meta.ui` lists all five.
+  - A call that names a version of the plugin's calls the server doesn't serve is refused
+    (`plugin.version_unsupported`).
 
 Claude Code names the plugin's server `plugin:loopback:loopback`, and its tools
 `mcp__plugin_loopback_loopback__ask_question` and the rest. Every hook that calls Loopback calls that
