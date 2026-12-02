@@ -30,7 +30,7 @@ export interface EngineInterface {
 		/** Runs a command by its argument vector, no shell, in `cwd` (the session's when absent). */
 		readonly run: (
 			argv: ReadonlyArray<string>,
-			init?: { readonly cwd?: string },
+			init?: { readonly cwd?: string; readonly timeoutMs?: number },
 		) => Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }>;
 	};
 	readonly prompt: {
@@ -38,6 +38,8 @@ export interface EngineInterface {
 	};
 	readonly session: {
 		readonly id: () => Promise<string>;
+		/** Every surface the session draws on: none in a session with no terminal (`-p`). It never rejects. */
+		readonly surfaces: () => Promise<ReadonlyArray<string>>;
 		/** Where the session started, or where `/cd` or a worktree took it: a shell's `cd` doesn't move it. */
 		readonly root: () => Promise<string>;
 		/** The directory the session runs in. */
@@ -109,6 +111,35 @@ export interface TurnCompleteInput {
 	readonly agentId?: string;
 }
 
+/** A permission prompt Claude Code is about to show, as its settings hook hears it. */
+export interface PermissionRequestInput {
+	readonly tool_name: string;
+	readonly tool_input: unknown;
+	readonly session_id: string;
+	readonly cwd: string;
+	readonly agent_id?: string;
+}
+
+/** The decision a hook gives on one, or none, and what else it says. */
+export interface PermissionRequestResult {
+	readonly decision?: JsonObject;
+	readonly block?: string;
+	readonly preventContinuation?: boolean;
+	readonly stopReason?: string;
+}
+
+/** A tool call that ran, or failed, as its settings hook hears it. */
+export interface PostToolUseInput {
+	readonly tool_name: string;
+	readonly tool_input: unknown;
+	readonly agent_id?: string;
+}
+
+/** A batch of an agent's tool calls, each of which has run, failed or been refused. */
+export interface PostToolBatchInput {
+	readonly agent_id?: string;
+}
+
 /** A line to show, or nothing. */
 export interface Line {
 	readonly text?: string;
@@ -116,6 +147,19 @@ export interface Line {
 
 /** Each event the mod hears: what it carries, and what its hooks answer. */
 export interface Events {
+	readonly "classic.PermissionRequest": {
+		readonly input: PermissionRequestInput;
+		readonly result: PermissionRequestResult;
+	};
+	readonly "classic.PostToolUse": { readonly input: PostToolUseInput; readonly result: JsonObject };
+	readonly "classic.PostToolBatch": {
+		readonly input: PostToolBatchInput;
+		readonly result: JsonObject;
+	};
+	readonly "classic.PostToolUseFailure": {
+		readonly input: PostToolUseInput;
+		readonly result: JsonObject;
+	};
 	readonly "prompt.submit": {
 		readonly input: PromptSubmitInput;
 		readonly result: PromptSubmitResult;
@@ -127,10 +171,15 @@ export interface Events {
 	readonly "turn.complete": { readonly input: TurnCompleteInput; readonly result: Line };
 }
 
+/** What lies beneath a hook, and who raised the event: `engine` for the model's own call. */
+export type Next<Event extends keyof Events> = ((
+	e: Events[Event]["input"],
+) => Promise<Events[Event]["result"]>) & { readonly origin: { readonly plugin: string } };
+
 export type Hook<Event extends keyof Events> = (
 	$: EngineInterface,
 	e: Events[Event]["input"],
-	next: (e: Events[Event]["input"]) => Promise<Events[Event]["result"]>,
+	next: Next<Event>,
 ) => Promise<Events[Event]["result"]>;
 
 /** Which calls a hook on a tool's event runs for. */
@@ -142,4 +191,7 @@ export interface Matcher {
 export type On = <Event extends keyof Events>(
 	event: Event,
 	...registered: readonly [hook: Hook<Event>] | readonly [matcher: Matcher, hook: Hook<Event>]
-) => void;
+) => {
+	/** Answers for the hook where it fails. */
+	readonly catch: (handler: Hook<Event>) => void;
+};

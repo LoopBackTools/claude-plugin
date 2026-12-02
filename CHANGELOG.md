@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-02)
+
+The Claude Code plugin is 0.9.0. It keeps waiting for you through a dropped connection.
 
 - **Its own repository.** The plugin and its marketplace move out of self-host's repository into
   `LoopBackTools/claude-plugin`, with their history. Install it with `claude plugin install loopback
@@ -9,16 +11,29 @@
   marketplace first, as Claude Code adds no second marketplace of the same name: `claude plugin
   marketplace remove loopback`, then the install above. Removing it deletes the plugin's saved
   options, so set again any you changed.
+- **A dropped connection no longer loses a prompt.** The plugin used to make one call for a plan or a
+  permission prompt. If the connection dropped, nothing waited on the prompt, and it closed an hour
+  later. The plugin now calls again until you answer. It needs `@loopbacktools/server` 0.8.0; an older
+  server works as before. So does a machine with managed settings: whether they enable the plugin or you
+  do, it asks once and doesn't reconnect. A session with no terminal still gives up after an hour. See
+  "When the connection drops" in `docs/how-it-works.md`.
+- **Your other permission hooks count as before.** Your own, your project's and other plugins' run, a
+  refusal from any of them wins, and what they change is kept.
+- **The model can't call the plugin's own prompts.** The mod refuses the model's call of any tool
+  that is the plugin's own and listed.
+- **Feedback goes through without a prompt.** `submit_feedback`, the server's new tool for an agent to
+  report a problem with Loopback itself, is allowed as Loopback's other tools are, and isn't asked
+  about first.
 - **Only what runs is installed.** The marketplace lists the plugin in `plugin/`, which holds its
-  manifest, its MCP server and its hooks. The tests, the tooling and the vendored server stay outside
+  manifest, its MCP server and its hooks. The tests, the tooling and the server they're checked against stay outside
   it, so an install copies none of them.
 - **A forked session is told too.** The note a session starts with now comes on Claude Code's `fork`
   source as well as `startup`, `resume`, `clear` and `compact`, and on those alone.
 - **Without `jq`, it says so.** A session starts with one line saying the plugin needs `jq` on your
   `PATH`, where it failed before, and Loopback's own tools are left to Claude Code's own check.
 - **Tested against the server it talks to.** The tests check every hook's input against the contract's
-  schemas and the matchers against the server's agent tools, from the server release vendored in
-  `vendor/` (`vendor/SOURCE`, `scripts/vendor.sh`). The plugin itself imports nothing of Loopback's,
+  schemas and the matchers against the server's agent tools, from the server's release on npm,
+  `@loopbacktools/server` 0.8.0, its install held to the release's pin. The plugin itself imports nothing of Loopback's,
   and `scripts/architecture.test.ts` holds the hooks to Node's own modules, as Claude Code runs them
   with nothing installed beside them.
 

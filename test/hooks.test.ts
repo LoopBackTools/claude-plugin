@@ -52,7 +52,7 @@ const BUNDLED = "plugin:loopback:loopback";
 const OWN = "mcp__plugin_loopback_loopback__";
 
 /**
- * Every tool of Loopback's, as the server the plugin is tested against serves them: the vendored
+ * Every tool of Loopback's, as the server the plugin is tested against serves them: the installed
  * release's agent operations, each one an MCP tool of the same name.
  */
 const TOOLS = Object.keys(AGENT_OPERATIONS);
@@ -300,13 +300,18 @@ describe("every hook that calls Loopback", () => {
 			.map((hook) => JSON.stringify(hook["tool"]).slice(1, -1)),
 	);
 
-	it("calls only the server's own tools for hooks, each kept from the model", () => {
+	it("calls only the server's own tools for hooks, each kept from the model: hidden, or refused it by the mod", () => {
 		expect(called.toSorted((a, b) => a.localeCompare(b))).toEqual([
 			"ask_permission",
 			"permission_denied",
 			"review_plan",
 		]);
-		expect(called.filter((tool) => !HIDDEN_OPERATIONS.includes(tool))).toEqual([]);
+		// The two the server lists, as the mod calls them, are refused to the model in waiting.test.ts.
+		expect(
+			called
+				.filter((tool) => !HIDDEN_OPERATIONS.includes(tool))
+				.toSorted((a, b) => a.localeCompare(b)),
+		).toEqual(["ask_permission", "review_plan"]);
 	});
 
 	it("tells a session as it starts from every source Claude Code names, a fork among them, and only those", () => {
@@ -480,10 +485,10 @@ describe("the MCP server the plugin brings", () => {
 		}
 	});
 
-	it("comes with plugin 0.8.4, the version the CHANGELOG gives", () => {
+	it("comes with plugin 0.9.0, the version the CHANGELOG gives", () => {
 		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 
-		expect(manifest.version).toBe("0.8.4");
+		expect(manifest.version).toBe("0.9.0");
 		expect(changelog).toContain(`The Claude Code plugin is ${manifest.version}.`);
 	});
 });
@@ -682,7 +687,7 @@ describe("plan mode and permission prompts", () => {
 		expect(HOOK_ONLY.every((tool) => TOOLS.includes(tool))).toBe(true);
 	});
 
-	it("is what the script writes: a re-vendored server that adds or drops a tool fails here until `pnpm hooks:sync` is run", () => {
+	it("is what the script writes: another server release that adds or drops a tool fails here until `pnpm hooks:sync` is run", () => {
 		const onDisk = readFileSync(join(hooksFolder, "hooks.json"), "utf8");
 		expect(JSON.parse(syncMatchers(onDisk))).toEqual(JSON.parse(onDisk));
 	});

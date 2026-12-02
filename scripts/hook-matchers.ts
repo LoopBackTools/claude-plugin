@@ -3,7 +3,7 @@
  * calls, which is the one the plugin brings, and the matchers that name its tools, from the server the
  * plugin is tested against: its agent operations, less the plugin's own (`HOOK_OPERATIONS`).
  * allow-loopback.sh allows them before Claude Code's own check and on the prompt it still shows, from
- * the one list, and ask_permission asks for every other tool. Run after a re-vendor of the server:
+ * the one list, and ask_permission asks for every other tool. Run after moving to another server release:
  *
  *     pnpm hooks:sync
  *

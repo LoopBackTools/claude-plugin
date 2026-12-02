@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@loopbacktools/contract': file:./vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz
-  '@loopbacktools/server': file:./vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz
-  '@loopbacktools/client': file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz
-
 importers:
 
   .:
@@ -17,14 +12,14 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(eslint@10.15.0)(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/client':
-        specifier: file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz
-        version: file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)
+        specifier: 0.8.0
+        version: 0.8.0(effect@4.1.4)
       '@loopbacktools/contract':
-        specifier: file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz
-        version: file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)
+        specifier: 0.8.0
+        version: 0.8.0(effect@4.1.4)
       '@loopbacktools/server':
-        specifier: file:vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz
-        version: file:vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)
+        specifier: 0.8.0
+        version: 0.8.0(effect@4.1.4)
       '@oxlint/plugins':
         specifier: 1.94.0
         version: 1.94.0
@@ -157,15 +152,13 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@loopbacktools/client@file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz':
-    resolution: {integrity: sha512-ZLAMhAm5Et8Mtm4RxC2zukCCorVtIngX3cGyEgtguofykfdo2hur76OjkfQjtfMmJh9z45lhJ6trRfngvfXWDA==, tarball: file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz}
-    version: 0.8.0-dev.0.r4.g2d6dea6
+  '@loopbacktools/client@0.8.0':
+    resolution: {integrity: sha512-WU+qN8v2T1C4RWW0nR4RIOi4d93FqWwsYylAV2nquXi4T5VRjXjkIiMPygo7iZKrAF++p92iQ2zLZ4s86Rp43w==}
     peerDependencies:
       effect: ^4.1.4
 
-  '@loopbacktools/contract@file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz':
-    resolution: {integrity: sha512-iZkfwbTYz+7n0lZGwTYl/kWb/ptuD9P0f2zbhCOsdzE8SpGqDdi0OyULoIT0c6fshGgmosjzkRVwt6yK8QqR5Q==, tarball: file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz}
-    version: 0.8.0-dev.0.r4.g2d6dea6
+  '@loopbacktools/contract@0.8.0':
+    resolution: {integrity: sha512-crrFugkPozM/wzyLJkq1g7SZ+asCnnElSVk+ueoemnxIpZECUE5983xeWUN9Op25rfex4PMt1d+gSNuimnuvEw==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
@@ -182,9 +175,8 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/server@file:vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz':
-    resolution: {integrity: sha512-qwqM5dfg3JdIIlEErNALlFsTebfwKvNWC1UHbSsjefSQ/Zr3YBoMCqstYX24CnfK1z7YbrDinfD0YwixfXHgvQ==, tarball: file:vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz}
-    version: 0.8.0-dev.0.r4.g2d6dea6
+  '@loopbacktools/server@0.8.0':
+    resolution: {integrity: sha512-Ltp+bn8mjrZt3O8W+FOEWdHb5HOjeTdoUZGMkTCO88FHGhCVC06Heb8boVXVIiBhAL70g2YTtgLok4G9X6F44w==}
     peerDependencies:
       effect: ^4.1.4
 
@@ -1505,9 +1497,9 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@loopbacktools/client@file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)':
+  '@loopbacktools/client@0.8.0(effect@4.1.4)':
     dependencies:
-      '@loopbacktools/contract': file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.0(effect@4.1.4)
       effect: 4.1.4
     transitivePeerDependencies:
       - '@typespec/compiler'
@@ -1515,15 +1507,15 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)':
+  '@loopbacktools/contract@0.8.0(effect@4.1.4)':
     dependencies:
       effect: 4.1.4
 
-  '@loopbacktools/server@file:vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)':
+  '@loopbacktools/server@0.8.0(effect@4.1.4)':
     dependencies:
       '@effect/sql-sqlite-do': 4.1.4(effect@4.1.4)
       '@hono/zod-validator': 0.9.1(hono@4.13.14)(zod@4.6.7)
-      '@loopbacktools/contract': file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.0(effect@4.1.4)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.1.4
       hono: 4.13.14

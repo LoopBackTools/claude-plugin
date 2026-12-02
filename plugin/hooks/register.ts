@@ -1,17 +1,18 @@
-import type { EngineInterface, On } from "claude-code";
+import type { EngineInterface, On, PermissionRequestResult } from "claude-code";
 import { asks } from "./asking.js";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
-import type { JsonObject } from "./json.js";
+import type { Json, JsonObject } from "./json.js";
+import { beginWait, decisionOn, endCall, endWaits, isAsked } from "./waiting.js";
 
 /**
  * The plugin's mod: what Claude Code does that the settings hooks beside it can't follow. It turns
  * Claude Code's own question to Loopback's ask_question, puts a call auto mode's classifier would
  * block to the person as a permission prompt, tells Loopback the session's project and what the
  * terminal answered, and sends back a turn that ends by asking the person in the conversation, but
- * not one they typed at the terminal, where they are. It decides nothing for the person, holds no
- * turn, and prints one line, once, for each reason Loopback can't take a call. What waits for the
- * person, a plan or a permission, is a settings hook's (hooks.json), as Claude Code shows its own
- * prompt beside one, and hides it behind a permission a mod asks for. The person can turn off the
+ * not one they typed at the terminal, where they are. It waits for the person on a plan or a permission
+ * prompt, through a dropped connection (waiting.ts), as Claude Code shows its own prompt beside it; the
+ * settings hook (hooks.json) waits where Claude Code skips this mod. It decides nothing for the person,
+ * and prints one line, once, for each reason Loopback can't take a call. The person can turn off the
  * question's turn, the send-back and the classifier's prompt each on its own (`Switches`).
  */
 
@@ -24,6 +25,9 @@ const SERVER = "loopback";
  * nothing is turned to them.
  */
 const OWN_SERVER = "plugin:loopback:loopback";
+
+/** The start of the names of its tools. */
+const OWN_TOOLS = "mcp__plugin_loopback_loopback__";
 
 /** The version of the plugin's calls. */
 const VERSION = 1;
@@ -328,6 +332,50 @@ const doneWithin = async ($: EngineInterface, ms: number, done: Promise<boolean>
 	}
 };
 
+/** Whether a decision refuses its call. */
+const denies = (decision: JsonObject | undefined) => decision?.["behavior"] === "deny";
+
+/** Whether the hooks beneath leave the person nothing to decide: one decided, or stopped the call or the turn. */
+const isSettled = ({ decision, block, preventContinuation }: PermissionRequestResult) =>
+	decision !== undefined || block !== undefined || preventContinuation === true;
+
+/** Whether a JSON value is a list. */
+const isList = (value: Json | undefined): value is ReadonlyArray<Json> => Array.isArray(value);
+
+/** The rules a decision adds. */
+const rulesOf = ({ updatedPermissions }: JsonObject): ReadonlyArray<Json> =>
+	isList(updatedPermissions) ? updatedPermissions : [];
+
+/**
+ * What the hooks beneath said with the person's `decision`: a refusal of either side's stands, and of two
+ * allows, what another hook rewrote stands, and both sides' rules are added. Whatever else a hook said is kept.
+ */
+const merged = (result: PermissionRequestResult, decision: JsonObject): PermissionRequestResult => {
+	const { decision: other } = result;
+
+	if (other === undefined || denies(decision)) {
+		return denies(other) ? result : { ...result, decision };
+	}
+
+	if (denies(other)) {
+		return result;
+	}
+
+	const rules = [...rulesOf(decision), ...rulesOf(other)];
+	const both = { ...decision, ...other };
+
+	return {
+		...result,
+		decision: rules.length === 0 ? both : { ...both, updatedPermissions: rules },
+	};
+};
+
+/** What the model is told of a tool that is the plugin's own. */
+const NOT_THE_MODELS = {
+	decision: "deny",
+	reason: "Only the Loopback plugin calls this.",
+} as const;
+
 export function register(on: On, options: JsonObject = {}) {
 	const switches: Switches = {
 		askInLoopback: switchedOn(options, "ask_in_loopback"),
@@ -345,6 +393,7 @@ export function register(on: On, options: JsonObject = {}) {
 	};
 
 	on("session.end", async (_, e, next) => {
+		endWaits();
 		session.said.clear();
 		session.redirected.clear();
 		session.asked = false;
@@ -368,6 +417,96 @@ export function register(on: On, options: JsonObject = {}) {
 
 		return verdict;
 	});
+
+	// A plan, and any call Claude Code asks permission for, is put to the person and waited on here, beside
+	// the terminal's own prompt, so a dropped connection is made good (waiting.ts). The hooks beneath run as
+	// ever, the person's own and other plugins' among them, and one that refuses the call refuses it, whatever
+	// they answered in Loopback. Only the plugin's own settings hook (hooks.json) is left out, by the
+	// tool.check hook below, while this one asks: it asks where Claude Code skips this one, as under managed
+	// settings, and where no call of this one reaches Loopback, as on a server that hides these tools from a mod.
+	on("classic.PermissionRequest", async ($, e, next) => {
+		if (e.tool_name === "AskUserQuestion" || e.tool_name.startsWith(OWN_TOOLS)) {
+			return await next(e);
+		}
+
+		const wait = beginWait(e);
+		const asked = decisionOn($, SERVER, e, wait);
+		const beneath = next(e);
+
+		// A hook beneath that decides first, or stops the turn, leaves the person nothing to, so the wait is ended
+		// and what it said stands; one that does neither leaves it to them.
+		void beneath
+			.then((result) => {
+				if (isSettled(result)) {
+					wait.end();
+				}
+			})
+			.catch(() => {
+				// It fails where it is awaited, below.
+			});
+
+		const outcome = await asked;
+		const result = await beneath;
+
+		if (outcome === "none" || outcome === "unreached") {
+			return result;
+		}
+
+		if ("refusal" in outcome) {
+			say($, session, refusedBy(outcome.refusal));
+
+			return result;
+		}
+
+		return merged(result, outcome.decision);
+	});
+
+	// The terminal's prompt was answered once the call it was for has run or failed, or every call of its
+	// agent's is done: one refused there neither runs nor fails, and its turn goes on.
+	on("classic.PostToolUse", async (_, e, next) => {
+		endCall(e);
+
+		return await next(e);
+	});
+
+	on("classic.PostToolUseFailure", async (_, e, next) => {
+		endCall(e);
+
+		return await next(e);
+	});
+
+	on("classic.PostToolBatch", async (_, e, next) => {
+		endWaits(e.agent_id ?? "");
+
+		return await next(e);
+	});
+
+	// The plugin's own tools, which only it calls. The model's call of one is refused, under whatever name a
+	// server of Loopback's has, so the model can neither put a prompt to the person, nor take an answer meant
+	// for the plugin, nor close their prompts. The settings hook's call is left out while the mod asks.
+	on(
+		"tool.check",
+		{ tool: /^mcp__.+__(?:ask_permission|review_plan|terminal_answered|session_project)$/ },
+		async ($, e, next) => {
+			const input = fieldsOf(e.input);
+
+			if (next.origin.plugin === "engine") {
+				// A server the person named otherwise is known by the fields these two tools' calls alone carry.
+				return /loopback/i.test(e.tool) ||
+					(/(?:ask_permission|review_plan)$/.test(e.tool) &&
+						input["session"] !== undefined &&
+						input["cwd"] !== undefined)
+					? NOT_THE_MODELS
+					: await next(e);
+			}
+
+			return next.origin.plugin === "hook:PermissionRequest" &&
+				e.tool.startsWith(OWN_TOOLS) &&
+				(await isAsked($, input))
+				? { decision: "deny", reason: "The Loopback plugin is asking already." }
+				: await next(e);
+		},
+	).catch(async (_, e, next) => (next.origin.plugin === "engine" ? NOT_THE_MODELS : await next(e)));
 
 	// A prompt the person typed at the terminal, starting a turn or over a running one, says they are there.
 	// One from anywhere else that starts a turn, as a reply from Loopback does, says they aren't known to be;
@@ -448,6 +587,8 @@ export function register(on: On, options: JsonObject = {}) {
 
 	on("tool.call", { tool: "ExitPlanMode" }, async ($, e, next) => {
 		const result = await next(e);
+		// Approved, refused or failed, the terminal's prompt on it is behind it, and another plan's may follow.
+		endWaits(e.agentId ?? "", "ExitPlanMode");
 		const plan = textOf(fieldsOf(result.result)["plan"]);
 
 		if (result.isError !== true && plan !== undefined && plan !== "") {
@@ -458,6 +599,7 @@ export function register(on: On, options: JsonObject = {}) {
 	});
 
 	on("turn.complete", async ($, e, next) => {
+		endWaits(e.agentId ?? "");
 		session.redirected.delete(e.agentId ?? "");
 
 		if (e.agentId !== undefined) {

@@ -26,9 +26,9 @@ checking what it does. To install and use it, the [plugin README](../plugin/READ
 
 The plugin prints one line, once in a session for each reason: not signed in, not connected, out of
 asks (in Loopback's own words), no answer, or a call Loopback couldn't take. Questions, plans and
-permission prompts are then Claude Code's own, in the terminal. Nothing is blocked, nothing fails,
-and every call the mod makes is bounded: three seconds before a question, ten seconds for what holds
-nothing up.
+permission prompts are then Claude Code's own, in the terminal. Nothing is blocked and nothing fails.
+The mod waits three seconds at most before a question, and ten for what holds nothing up. Its wait for
+you on a plan or a permission prompt has no limit at a terminal, whose prompt shows all the while.
 
 ## Plans
 
@@ -71,11 +71,14 @@ The tools, by who calls them:
   says when to use it.
 - **The plugin:** `review_plan`, `ask_permission`, `permission_denied`, `terminal_answered` and
   `session_project`.
-  - Loopback lists `review_plan`, `ask_permission` and `permission_denied` as for the app alone
-    (`_meta.ui.visibility: ["app"]`). Claude Code honours that, keeping them from the model, and the
-    plugin's hooks still call them.
-  - `terminal_answered` and `session_project` stay listed, because the plugin's mod calls them, and
-    Claude Code doesn't let a mod call a hidden tool.
+  - Loopback lists `permission_denied` as for the app alone (`_meta.ui.visibility: ["app"]`). Claude
+    Code honours that, keeping it from the model, and the plugin's hook still calls it.
+  - The other four are listed, because the plugin's mod calls them, and Claude Code doesn't let a mod
+    call a hidden tool.
+  - The mod refuses the model's own call of `ask_permission`, `review_plan`, `terminal_answered` or
+    `session_project`, on the plugin's server and on one of Loopback's you added yourself, so the model
+    can't put a prompt to you, take an answer meant for the plugin, or close your prompts. Where Claude
+    Code skips the mod, it can't.
   - A client that doesn't read `_meta.ui` lists all five.
   - A call that names a version of the plugin's calls the server doesn't serve is refused
     (`plugin.version_unsupported`).
@@ -110,10 +113,10 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
   agent's turn ended.": the main agent's, or a subagent's when its own ends. An interrupt and an API
   error end a turn too. The main agent's turn leaves a subagent's asks open, as its prompt may still
   be waiting.
-- **Until then the ask stays in your inbox.** An Allow you give it there before the turn ends
-  reaches the next identical call in that turn, from the same directory, as the same call again
-  rejoins its ask. Once the turn's end closes it, nothing you give it reaches a call: the close voids
-  any answer no call took, so the same call in a later turn asks you afresh.
+- **Until then the ask stays in your inbox.** An Allow you give it there
+  comes too late for that call. The same command again is a new prompt, and asks you afresh.
+  Where Claude Code skips the mod, an Allow given before the turn ends still reaches the next identical
+  call in that turn, from the same directory.
 - An ask closed so can't be answered any more, and nothing you do on it reaches the agent. The same
   call again asks you afresh. A plan review still owed to the agent, such as one you asked changes on
   that it hasn't seen yet, is left open for its next call, as a review can span turns. A permission
@@ -123,9 +126,59 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
 For a plan or a permission prompt, Claude Code's own prompt still shows in the terminal while you're
 asked in the inbox, and the first answer wins. With no terminal (`claude -p`), a permission prompt
 waits for your answer in the inbox, where Claude Code alone would refuse the call at once. A plan
-review or permission ask you dismiss gives no decision, so the terminal's prompt decides. The plan
-and permission hooks wait up to an hour. A deployment's own limit on a wait can end it sooner; then
-the agent calls again and rejoins the same ask.
+review or permission ask you dismiss gives no decision, so the terminal's prompt decides.
+
+## When the connection drops
+
+The plugin keeps waiting for your answer to a plan or a permission prompt, however long you take:
+
+- **One prompt, one id.** The plugin's mod makes a random id for each prompt and sends it with every
+  call it makes for that prompt. Loopback answers each of those calls with your one answer, so a
+  dropped connection doesn't lose it or ask you twice.
+- **A wait that ends.** Loopback ends each call within about 100 seconds and says it is still waiting.
+  The mod calls again. Claude Code would move a longer call to the background.
+- **A connection that is cut.** The call fails, and the mod calls again after two seconds, then four,
+  and so on, up to a minute apart.
+- **A connection that goes silent.** Nothing fails, so the mod calls again after 105 seconds. An answer
+  you give meanwhile can take that long to arrive. Claude Code may also note the silent call as a
+  background task.
+- **A call Loopback refuses.** If Loopback refuses the call outright, the mod prints one line and leaves
+  the prompt to the terminal. If Loopback says when to try again, the mod waits that long, a minute at
+  most, and calls again. If the server itself fails, the mod tries five more times, about a minute in
+  all, then leaves the prompt to the terminal.
+- **When it stops.** The mod stops when you answer in Loopback, when another hook decides or stops the
+  turn, when the call has run or failed, when all of the agent's calls in that step are done (one you
+  refused in the terminal among them), when ExitPlanMode is done, for a plan, or when the agent's turn or
+  the session ends. In a session with no terminal (`claude -p`), it stops after an hour, and Claude Code
+  refuses the call.
+- **Where it can't pause.** The pause is a command, `sleep` or PowerShell. On a machine with neither, it
+  uses Claude Code's clock for six seconds in all, then leaves the prompt to the terminal.
+
+**Who asks.** Exactly one of the two asks for each prompt: the plugin's mod, or its own hook in
+`hooks.json`. The mod runs on Claude Code's `classic.PermissionRequest` event. It asks only once it has
+held back the hook's call. The hook asks instead, with no reconnecting, in these cases:
+
+- **Managed settings enable the plugin.** The mod can't hold back the hook there, so it leaves the
+  asking to it. The plugin then works as 0.8.4 did.
+- **Managed settings are on the machine, and you enabled the plugin yourself.** Claude Code skips the mod.
+  With `allowManagedHooksOnly`, it runs neither, and prompts stay in the terminal.
+- **The hook's call doesn't reach the mod within a second.** This happens when Loopback is reconnecting
+  as the prompt appears, when another hook beneath the mod is slow, or on a very busy machine. That one
+  prompt is asked once, without reconnecting.
+- **You added a server named `loopback` yourself**, in place of the plugin's.
+- **The mod's own call doesn't reach Loopback.** Loopback isn't connected, or the server is older and hides
+  these tools from a mod.
+
+**Your other hooks still run.** Your own PermissionRequest hooks, your project's and other plugins' run
+as they would without the mod:
+
+- **A refusal always wins**, whether yours in Loopback or another hook's.
+- **A hook that allows the call first** lets it go ahead.
+- **What another hook changes is kept:** the input it rewrites, the rules it adds, and a stop.
+- When another hook decides, the ask stays in your inbox until the agent's turn ends.
+
+**After you answer in the terminal**, the ask stays in your inbox until the command has finished. An
+answer you give there in the meantime does nothing: a Deny doesn't stop a command you allowed.
 
 ## What the hooks send
 
@@ -133,7 +186,8 @@ The [plugin README](../plugin/README.md#what-it-sends-loopback) lists each call 
 own terms:
 
 - `plan` is `${tool_input.plan}`, and `${tool_response.plan}` once it has gone ahead; `planFile` is
-  `${tool_input.planFilePath}`; `tool` is `${tool_name}`; and `input` is `${tool_input}`.
+  `${tool_input.planFilePath}`; `tool` is `${tool_name}`; and `input` is `${tool_input}`. The mod reads
+  the same values from the event, and adds `promptId`.
 - `session` is `${session_id}`, and `agent` is `${agent_id}`, empty for the main agent.
 - `cwd` is `${cwd}`.
 - A plan review's answer names the file as the call's own `planFile`, never one stored with the ask.
@@ -170,9 +224,12 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 The plugin imports nothing of Loopback's. Its tests check it against the server it talks to: every
 hook's input against the contract's schemas, and the matchers against the server's agent tools
 (`pnpm hooks:sync` writes them into `plugin/hooks/hooks.json`). The server release they read is
-vendored in `vendor/`, pinned in `vendor/SOURCE`, and `test/release.test.ts` fails when the install
-isn't that release. `scripts/vendor.sh <path to loopback>` takes the release self-host vendors, so the
-plugin is tested against the server it ships with.
+installed from npm at the exact version `package.json` names, and `test/release.test.ts` holds the
+install to that release's pin, so it fails when the install isn't the release published. Self-host
+names the same release, so the plugin is tested against the server it ships with. A lockfile made
+against a release before npm had it locks checksums npm's tarballs don't have:
+`node scripts/refresh-checksums.ts` takes them again from npm and refuses any other change to the
+lockfile.
 
 **What the hooks rely on.** The `mcp_tool` hooks pass a call's whole input as `${tool_input}`, an
 object, and a plan's file as `${tool_input.planFilePath}`. Both work on Claude Code 2.1.330, but Claude Code's docs describe substitution only for a leaf value. The cases in

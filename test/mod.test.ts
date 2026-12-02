@@ -233,6 +233,7 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 		},
 		session: {
 			id: answers.session ?? (() => Promise.resolve(SESSION)),
+			surfaces: () => Promise.resolve(["terminal"]),
 			root: answers.root ?? (() => Promise.resolve(checkout)),
 			cwd: answers.cwd ?? answers.root ?? (() => Promise.resolve(checkout)),
 		},
@@ -240,6 +241,10 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 	};
 
 	const hooks: Hooks = {
+		"classic.PermissionRequest": [],
+		"classic.PostToolBatch": [],
+		"classic.PostToolUse": [],
+		"classic.PostToolUseFailure": [],
 		"prompt.submit": [],
 		"session.end": [],
 		"tool.call": [],
@@ -249,11 +254,20 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 	};
 
 	const on: On = (event, ...registered) => {
-		hooks[event].push(
-			registered.length === 1
-				? { matcher: undefined, hook: registered[0] }
-				: { matcher: registered[0], hook: registered[1] },
-		);
+		const [matcher, hook] =
+			registered.length === 1 ? [undefined, registered[0]] : [registered[0], registered[1]];
+
+		const at = hooks[event].push({ matcher, hook }) - 1;
+
+		return {
+			// As Claude Code does: a hook that fails is answered for by its handler.
+			catch: (handler) => {
+				hooks[event][at] = {
+					matcher,
+					hook: (engine, e, next) => hook(engine, e, next).catch(() => handler(engine, e, next)),
+				};
+			},
+		};
 	};
 
 	register(on, switches);
@@ -268,7 +282,11 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 		const matching = hooks[event].filter(({ matcher }) => runs(matcher, tool));
 
 		const from = (at: number): Promise<Events[Event]["result"]> =>
-			matching[at]?.hook($, e, () => from(at + 1)) ?? core();
+			matching[at]?.hook(
+				$,
+				e,
+				Object.assign(() => from(at + 1), { origin: { plugin: "engine" } }),
+			) ?? core();
 
 		return await from(0);
 	};

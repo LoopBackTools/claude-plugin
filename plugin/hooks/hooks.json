@@ -15,7 +15,7 @@
 		],
 		"PreToolUse": [
 			{
-				"matcher": "^mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|create_upload)$",
+				"matcher": "^mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|submit_feedback|create_upload)$",
 				"hooks": [
 					{
 						"type": "command",
@@ -46,7 +46,7 @@
 				]
 			},
 			{
-				"matcher": "^(?!(ExitPlanMode|AskUserQuestion)$|mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|create_upload)$)",
+				"matcher": "^(?!(ExitPlanMode|AskUserQuestion)$|mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|submit_feedback|create_upload)$)",
 				"hooks": [
 					{
 						"type": "mcp_tool",
@@ -65,7 +65,7 @@
 				]
 			},
 			{
-				"matcher": "^mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|create_upload)$",
+				"matcher": "^mcp__plugin_loopback_loopback__(ask_question|request_review|request_action|send_update|update_ask|close_ask|search_asks|read_ask|open_inbox|submit_feedback|create_upload)$",
 				"hooks": [
 					{
 						"type": "command",

@@ -85,20 +85,23 @@ turn the plugin off with `/plugin disable loopback@loopback`.
 The plugin sends Loopback only what you are asked about or told, and `v`, the version of its calls.
 Before a question, it asks Loopback whether it takes asks (`open_inbox`), naming nothing.
 
-| When                                | Calls               | Sends                                             |
-| ----------------------------------- | ------------------- | ------------------------------------------------- |
-| Claude Code would leave plan mode   | `review_plan`       | `{ v, plan, planFile, session, agent, cwd }`      |
-| Claude Code would ask permission    | `ask_permission`    | `{ v, tool, input, session, agent, cwd }`         |
-| Auto mode blocked a call            | `permission_denied` | `{ v, tool, input, session, agent, cwd, reason }` |
-| You approved a plan in the terminal | `terminal_answered` | `{ v, event: "plan", session, agent, plan }`      |
-| The main agent's turn ended         | `terminal_answered` | `{ v, event: "turn", session }`                   |
-| A subagent's turn ended             | `terminal_answered` | `{ v, event: "subagent_turn", session, agent }`   |
-| A call is first put to you          | `session_project`   | `{ v, session, project }`                         |
+| When                                | Calls               | Sends                                                  |
+| ----------------------------------- | ------------------- | ------------------------------------------------------ |
+| Claude Code would leave plan mode   | `review_plan`       | `{ v, plan, planFile, session, agent, cwd, promptId }` |
+| Claude Code would ask permission    | `ask_permission`    | `{ v, tool, input, session, agent, cwd, promptId }`    |
+| Auto mode blocked a call            | `permission_denied` | `{ v, tool, input, session, agent, cwd, reason }`      |
+| You approved a plan in the terminal | `terminal_answered` | `{ v, event: "plan", session, agent, plan }`           |
+| The main agent's turn ended         | `terminal_answered` | `{ v, event: "turn", session }`                        |
+| A subagent's turn ended             | `terminal_answered` | `{ v, event: "subagent_turn", session, agent }`        |
+| A call is first put to you          | `session_project`   | `{ v, session, project }`                              |
 
 - `plan` is the plan, and `planFile` its file. `tool` is the tool's name, and `input` the call's
   whole input. These are what your inbox shows you.
 - `session` and `agent` are Claude Code's ids for the session and for a subagent or teammate
   (empty for the main agent). They keep each agent's asks apart, and your inbox shows neither.
+- `promptId` is a random id, one for each prompt. It lets the plugin call again after a dropped
+  connection without asking you twice. The settings hook, which asks where Claude Code skips the
+  plugin's mod, sends none.
 - `cwd` is the working directory. Your inbox shows paths relative to it, and the same call from
   another directory asks you afresh.
 - `project` is the session's project: the folder its repository is checked out in (the main
