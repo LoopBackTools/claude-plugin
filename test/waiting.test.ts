@@ -1,4 +1,8 @@
-import { PermissionInput, PlanReviewInput } from "@loopbacktools/contract/schema";
+import {
+	PermissionInput,
+	PlanReviewInput,
+	TerminalAnsweredInput,
+} from "@loopbacktools/contract/schema";
 import { Exit, Predicate, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../plugin/hooks/json.ts";
@@ -1123,6 +1127,11 @@ describe("a call that comes back other than answered", () => {
 const decodePermission = Schema.decodeUnknownExit(PermissionInput, { onExcessProperty: "error" });
 const decodePlan = Schema.decodeUnknownExit(PlanReviewInput, { onExcessProperty: "error" });
 
+/** Whether the server's schema takes what the mod tells it of a prompt the terminal answered. */
+const decodeAnswered = Schema.decodeUnknownExit(TerminalAnsweredInput, {
+	onExcessProperty: "error",
+});
+
 describe("what the mod sends as it waits", () => {
 	it.each([
 		["a permission prompt", BASH, (args: JsonObject) => Exit.isSuccess(decodePermission(args))],
@@ -1135,6 +1144,26 @@ describe("what the mod sends as it waits", () => {
 		expect(fits(args)).toBe(true);
 		expect(fits({ ...args, promptId: "short" })).toBe(false);
 	});
+
+	it.each([
+		["the session's", BASH],
+		["a subagent's", { ...BASH, agent_id: "a1" }],
+	])(
+		"fits the server's schema for terminal_answered when the terminal answers %s prompt",
+		async (_, prompt) => {
+			const mod = load([never]);
+			const asked = mod.ask(prompt);
+			await settled();
+			await mod.state("waiting", "permission prompt");
+			await mod.state("busy");
+			await asked;
+			const sent = mod.told("prompt");
+
+			expect(sent).toHaveLength(1);
+			expect(Exit.isSuccess(decodeAnswered(sent[0])), JSON.stringify(sent)).toBe(true);
+			expect(Exit.isSuccess(decodeAnswered({ ...sent[0], promptId: "short" }))).toBe(false);
+		},
+	);
 });
 
 describe("the tools the mod waits with", () => {

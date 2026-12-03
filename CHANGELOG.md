@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-03)
+
+The Claude Code plugin is 0.10.0. A permission prompt you answer in the terminal closes in your inbox at once.
 
 - **The plugin needs Claude Code 2.1.333 or later.** It hears that you answered a permission prompt
   in the terminal from Claude Code's `session.state` event, which 2.1.333 brought, and Claude Code

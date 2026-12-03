@@ -28,9 +28,9 @@
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "0.1.0",
-		"@loopbacktools/client": "0.8.0",
-		"@loopbacktools/contract": "0.8.0",
-		"@loopbacktools/server": "0.8.0",
+		"@loopbacktools/client": "0.8.4",
+		"@loopbacktools/contract": "0.8.4",
+		"@loopbacktools/server": "0.8.4",
 		"@oxlint/plugins": "1.94.0",
 		"@types/node": "24.19.2",
 		"effect": "4.1.4",

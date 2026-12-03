@@ -12,9 +12,9 @@ import { describe, expect, it } from "vitest";
  * package.json and this pin together.
  */
 export const SERVER_RELEASE: Pin = {
-	version: "0.8.0",
-	commit: "b9cff2d1053f1705514305442bca191123e39cb7",
-	manifest: "e696675f2dc42c22fbf97b6df38c458a6e445fa8a8db7165d5a643ce27c7256b",
+	version: "0.8.4",
+	commit: "52a8c0c48eeb50e57b90a4c6fb5947a8a52fea21",
+	manifest: "ae4b172a56035cbeaecf860a870bfed2fe62152954b23e88d175029d1be27052",
 };
 
 const root = resolve(import.meta.dirname, "..");
