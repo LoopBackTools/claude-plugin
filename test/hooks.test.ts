@@ -464,16 +464,16 @@ describe("the MCP server the plugin brings", () => {
 		}
 	});
 
-	// A hooks module naming an event a build doesn't know is refused whole (2.1.332's types, `On`), and the
-	// mod hooks tool.judge, which 2.1.326 brought: so the plugin asks for that build or later, which
-	// Claude Code honours from 2.1.323, and says so.
+	// A hooks module naming an event a build doesn't know is refused whole (measured on 2.1.331 and 2.1.332:
+	// "is not an event"), and the mod hooks session.state, which 2.1.333 brought: so the plugin asks for
+	// that build or later, which Claude Code honours from 2.1.323, and says so.
 	it("asks for the Claude Code its mod's events need, and says so", () => {
 		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 		const readme = readFileSync(join(pluginFolder, "README.md"), "utf8");
 
-		expect(manifest.engines).toEqual({ "claude-code": ">=2.1.326" });
-		expect(readme).toContain("(2.1.326 or later)");
-		expect(changelog).toContain("The plugin needs Claude Code 2.1.326 or later");
+		expect(manifest.engines).toEqual({ "claude-code": ">=2.1.333" });
+		expect(readme).toContain("(2.1.333 or later)");
+		expect(changelog).toContain("The plugin needs Claude Code 2.1.333 or later");
 		expect(manifest.description).not.toContain("auto mode blocks comes as an update");
 	});
 

@@ -5,7 +5,7 @@ you. This plugin sends Claude Code's questions, the plan it would leave plan mod
 permission prompts to your Loopback inbox, so you answer them there instead of at the terminal. The
 terminal can still answer first.
 
-It needs Claude Code (2.1.326 or later).
+It needs Claude Code (2.1.333 or later).
 
 ## Install
 
@@ -58,8 +58,9 @@ claude mcp remove loopback --scope user
 - **Loopback's own tools run without asking.** They only write to Loopback, so asking your
   permission for one would ask you twice. What they write reaches you and anyone you've shared that
   ask with. If your own permission rules say to ask for one, you are asked.
-- **Answering at the terminal.** If you answer at the terminal first, the ask in your inbox closes:
-  a plan's at once, a permission prompt's when the agent's turn ends.
+- **Answering at the terminal.** If you answer at the terminal first, the ask in your inbox closes at
+  once: a plan's, and a permission prompt's. With a Loopback server before 0.8.3, a permission
+  prompt's closes when the agent's turn ends.
 - **When Loopback can't take a call,** the plugin prints one line saying why, and Claude Code asks
   you in the terminal as it would without the plugin. Nothing is blocked.
 
@@ -85,22 +86,23 @@ turn the plugin off with `/plugin disable loopback@loopback`.
 The plugin sends Loopback only what you are asked about or told, and `v`, the version of its calls.
 Before a question, it asks Loopback whether it takes asks (`open_inbox`), naming nothing.
 
-| When                                | Calls               | Sends                                                  |
-| ----------------------------------- | ------------------- | ------------------------------------------------------ |
-| Claude Code would leave plan mode   | `review_plan`       | `{ v, plan, planFile, session, agent, cwd, promptId }` |
-| Claude Code would ask permission    | `ask_permission`    | `{ v, tool, input, session, agent, cwd, promptId }`    |
-| Auto mode blocked a call            | `permission_denied` | `{ v, tool, input, session, agent, cwd, reason }`      |
-| You approved a plan in the terminal | `terminal_answered` | `{ v, event: "plan", session, agent, plan }`           |
-| The main agent's turn ended         | `terminal_answered` | `{ v, event: "turn", session }`                        |
-| A subagent's turn ended             | `terminal_answered` | `{ v, event: "subagent_turn", session, agent }`        |
-| A call is first put to you          | `session_project`   | `{ v, session, project }`                              |
+| When                                  | Calls               | Sends                                                  |
+| ------------------------------------- | ------------------- | ------------------------------------------------------ |
+| Claude Code would leave plan mode     | `review_plan`       | `{ v, plan, planFile, session, agent, cwd, promptId }` |
+| Claude Code would ask permission      | `ask_permission`    | `{ v, tool, input, session, agent, cwd, promptId }`    |
+| Auto mode blocked a call              | `permission_denied` | `{ v, tool, input, session, agent, cwd, reason }`      |
+| You approved a plan in the terminal   | `terminal_answered` | `{ v, event: "plan", session, agent, plan }`           |
+| The main agent's turn ended           | `terminal_answered` | `{ v, event: "turn", session }`                        |
+| A subagent's turn ended               | `terminal_answered` | `{ v, event: "subagent_turn", session, agent }`        |
+| You answered a prompt in the terminal | `terminal_answered` | `{ v, event: "prompt", session, agent, promptId }`     |
+| A call is first put to you            | `session_project`   | `{ v, session, project }`                              |
 
 - `plan` is the plan, and `planFile` its file. `tool` is the tool's name, and `input` the call's
   whole input. These are what your inbox shows you.
 - `session` and `agent` are Claude Code's ids for the session and for a subagent or teammate
   (empty for the main agent). They keep each agent's asks apart, and your inbox shows neither.
 - `promptId` is a random id, one for each prompt. It lets the plugin call again after a dropped
-  connection without asking you twice. The settings hook, which asks where Claude Code skips the
+  connection without asking you twice, and close that prompt's ask once you answer it in the terminal. The settings hook, which asks where Claude Code skips the
   plugin's mod, sends none.
 - `cwd` is the working directory. Your inbox shows paths relative to it, and the same call from
   another directory asks you afresh.
@@ -127,7 +129,8 @@ any MCP client does, without the plugin (see
 
 ## Requirements
 
-- Claude Code 2.1.326 or later.
+- Claude Code 2.1.333 or later. On an older one, Claude Code keeps the plugin version you have and
+  says the new one needs 2.1.333, and refuses a new install, saying the same: run `claude update`.
 - `jq` and `git` on your `PATH`.
 - A Loopback inbox: the hosted one, or a deployment that signs agents in with OAuth.
 

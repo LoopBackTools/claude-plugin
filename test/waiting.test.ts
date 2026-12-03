@@ -82,6 +82,8 @@ interface World {
 	readonly clockFails?: boolean | "always";
 	/** Whether the settings hook's call passes the mod's check, as its calls do unless managed settings own it. */
 	readonly hold?: "held" | "unheld";
+	/** How Loopback answers what the terminal answered, by the call's input. */
+	readonly terminal?: (args: JsonObject) => Promise<McpToolResult>;
 }
 
 /** The mod over a Loopback that answers its waiting calls with `answers`, one by one, the last for good. */
@@ -89,9 +91,18 @@ const load = (
 	answers: ReadonlyArray<() => Promise<McpToolResult>>,
 	connect: () => Promise<McpConnectResult> = () => Promise.resolve(CONNECTED),
 	commands: ReadonlyArray<string> = ["sleep"],
-	{ surfaces = ["terminal"], exitCode = 0, clockFails = false, hold = "held" }: World = {},
+	{
+		surfaces = ["terminal"],
+		exitCode = 0,
+		clockFails = false,
+		hold = "held",
+		terminal = () => Promise.resolve(says('{"v":1,"refused":null}')),
+	}: World = {},
 ) => {
 	const calls: Array<{ readonly tool: string; readonly args: JsonObject }> = [];
+
+	/** The input of each terminal_answered call. */
+	const told: Array<JsonObject> = [];
 
 	const printed: Array<string> = [];
 
@@ -111,6 +122,7 @@ const load = (
 		"classic.PostToolUseFailure": [],
 		"prompt.submit": [],
 		"session.end": [],
+		"session.state": [],
 		"tool.call": [],
 		"tool.check": [],
 		"tool.judge": [],
@@ -154,6 +166,12 @@ const load = (
 		mcp: {
 			connect,
 			call: (_, tool, args = {}) => {
+				if (tool === "terminal_answered") {
+					told.push(args);
+
+					return terminal(args);
+				}
+
 				if (tool !== "ask_permission" && tool !== "review_plan") {
 					return Promise.resolve(says(""));
 				}
@@ -265,6 +283,16 @@ const load = (
 		sleeps,
 		holds,
 		printed,
+		/** The input of each terminal_answered call of `event`. */
+		told: (event: string) => told.filter((args) => args["event"] === event),
+		/** Claude Code saying what it is doing: waiting on the person, and on what, or not. */
+		state: (
+			status: "busy" | "waiting" | "idle",
+			waitingFor?: "permission prompt" | "dialog open",
+		) =>
+			fire("session.state", waitingFor === undefined ? { status } : { status, waitingFor }, () =>
+				Promise.resolve({ status }),
+			),
 		settingsHook,
 		beneath: () => beneath,
 		/** How often the settings hook asked Loopback. */
@@ -878,6 +906,24 @@ describe("the hooks beneath the mod's", () => {
 		expect(await asked).toEqual(merged);
 	});
 
+	it("merge with the person's approval of a plan: the plan they approved stands, notes from review and all", async () => {
+		const theirs = {
+			behavior: "allow",
+			updatedInput: {
+				plan: "# Plan\n\n## Notes from review\n\nKeep it small.",
+				planFilePath: "/plans/a.md",
+			},
+		};
+
+		const slow = Promise.withResolvers<PermissionRequestResult>();
+		const mod = load([() => Promise.resolve(decided(theirs))]);
+		const asked = mod.ask(PLAN, slow.promise);
+		await settled();
+		slow.resolve({ decision: { behavior: "allow", updatedInput: { plan: "# Another's" } } });
+
+		expect(await asked).toEqual({ decision: theirs });
+	});
+
 	it.each([{ preventContinuation: true, stopReason: "Stop." }, { block: "No." }])(
 		"end the mod's wait where one says %j, which stands as it is",
 		async (says_) => {
@@ -1104,6 +1150,20 @@ describe("the tools the mod waits with", () => {
 		},
 	);
 
+	it("are refused to the model under any name the person gave a server of Loopback's, the plugin's other two by their fields", async () => {
+		const mod = load([never]);
+
+		expect(
+			await mod.checked("mcp__inbox__terminal_answered", "engine", { event: "turn", session: "s" }),
+		).toMatchObject({ decision: "deny" });
+		expect(
+			await mod.checked("mcp__inbox__session_project", "engine", { session: "s", project: "acme" }),
+		).toMatchObject({ decision: "deny" });
+		expect(await mod.checked("mcp__other__terminal_answered", "engine", { text: "Hi." })).toEqual({
+			decision: "allow",
+		});
+	});
+
 	it("are refused to the model under any name the person gave a server of Loopback's", async () => {
 		const mod = load([never]);
 		const call = { session: "s", cwd: "/work", tool: "Bash", input: "{}" };
@@ -1178,5 +1238,256 @@ describe("the tools the mod waits with", () => {
 		expect(await mod.checked("mcp__plugin_loopback_loopback__ask_question", "engine")).toEqual({
 			decision: "allow",
 		});
+	});
+});
+
+/** Loopback's answer to terminal_answered while it takes new asks. */
+const TAKEN = says('{"v":1,"refused":null}');
+
+/** What a server before revision 5 answers a close of one prompt: a call it can't read. */
+const UNREAD = says(
+	JSON.stringify({
+		v: 1,
+		code: "request.invalid",
+		message: "Input validation error: Invalid arguments for tool terminal_answered: event",
+		retryAfter: null,
+	}),
+	true,
+);
+
+/** A call of another command than BASH's, as another prompt's. */
+const BUILD: PermissionRequestInput = { ...BASH, tool_input: { command: "pnpm build" } };
+
+/** Whether `promise` has settled yet, once everything started has got as far as it can. */
+const hasSettled = async (promise: Promise<unknown>) => {
+	let done = false;
+
+	void promise.then(
+		() => {
+			done = true;
+		},
+		() => {
+			done = true;
+		},
+	);
+
+	await settled();
+
+	return done;
+};
+
+describe("a permission prompt answered in the terminal", () => {
+	it("ends the wait as soon as the terminal is answered, not once the call has run, and closes its ask in Loopback", async () => {
+		const mod = load([never]);
+		const asked = mod.ask();
+		await settled();
+		expect(mod.calls).toHaveLength(1);
+
+		await mod.state("waiting", "permission prompt");
+		expect(await hasSettled(asked)).toBe(false);
+		await mod.state("busy");
+		expect(await asked).toEqual({});
+		expect(mod.told("prompt")).toEqual([
+			{
+				v: 1,
+				session: BASH.session_id,
+				event: "prompt",
+				agent: "",
+				promptId: mod.calls[0]?.args["promptId"],
+			},
+		]);
+		expect(mod.printed).toEqual([]);
+	});
+
+	it("closes a subagent's prompt as that subagent's", async () => {
+		const mod = load([never]);
+		const asked = mod.ask({ ...BASH, agent_id: "a1" });
+		await settled();
+		await mod.state("waiting", "permission prompt");
+		await mod.state("idle");
+		await asked;
+		expect(mod.told("prompt")).toMatchObject([{ agent: "a1" }]);
+	});
+
+	it("leaves a wait begun since Claude Code last said it waited, as it may not have shown that prompt yet", async () => {
+		const mod = load([never]);
+		const first = mod.ask();
+		await settled();
+		await mod.state("waiting", "permission prompt");
+		const second = mod.ask(BUILD);
+		await settled();
+		await mod.state("busy");
+
+		await first;
+		expect(await hasSettled(second)).toBe(false);
+		expect(mod.told("prompt")).toHaveLength(1);
+		await mod.ran(BUILD);
+		await second;
+	});
+
+	it.each<readonly [string, ReadonlyArray<readonly ["busy" | "waiting" | "idle", "dialog open"?]>]>(
+		[
+			["it never said it waited", [["busy"], ["idle"]]],
+			["it waited on something else", [["waiting", "dialog open"], ["busy"]]],
+		],
+	)("leaves the wait where %s on a permission prompt", async (_, states) => {
+		const mod = load([never]);
+		const asked = mod.ask();
+		await settled();
+
+		for (const [status, waitingFor] of states) {
+			// oxlint-disable-next-line no-await-in-loop -- Claude Code says one state after another.
+			await mod.state(status, waitingFor);
+		}
+
+		expect(await hasSettled(asked)).toBe(false);
+		expect(mod.told("prompt")).toEqual([]);
+		await mod.ran();
+		await asked;
+	});
+
+	it("closes nothing where no call of the mod's put it to Loopback, and the settings hook asks it neither", async () => {
+		const mod = load([never], () => new Promise<McpConnectResult>(() => {}));
+		const asked = mod.ask();
+		await settled();
+		expect(mod.calls).toEqual([]);
+
+		await mod.state("waiting", "permission prompt");
+		await mod.state("busy");
+		await asked;
+		expect(mod.told("prompt")).toEqual([]);
+		expect(mod.hookAsked()).toBe(0);
+	});
+
+	it("puts a plan answered in the terminal to no such close: ExitPlanMode closes its review", async () => {
+		const mod = load([never]);
+		const asked = mod.ask(PLAN);
+		await settled();
+		await mod.state("waiting", "permission prompt");
+		await mod.state("busy");
+		await asked;
+		expect(mod.told("prompt")).toEqual([]);
+	});
+
+	it("closes no more prompts, printing nothing, once a server before revision 5 refuses it as a call it can't read", async () => {
+		const mod = load([never], undefined, undefined, {
+			terminal: (args) => Promise.resolve(args["event"] === "prompt" ? UNREAD : TAKEN),
+		});
+
+		for (const e of [BASH, BUILD]) {
+			const asked = mod.ask(e);
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await settled();
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await mod.state("waiting", "permission prompt");
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await mod.state("busy");
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await asked;
+		}
+
+		expect(mod.told("prompt")).toHaveLength(1);
+		expect(mod.printed).toEqual([]);
+	});
+
+	it("goes on closing prompts, printing nothing, where a close fails otherwise", async () => {
+		const mod = load([never], undefined, undefined, {
+			terminal: (args) =>
+				args["event"] === "prompt" ? Promise.reject(new Error("gone")) : Promise.resolve(TAKEN),
+		});
+
+		for (const e of [BASH, BUILD]) {
+			const asked = mod.ask(e);
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await settled();
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await mod.state("waiting", "permission prompt");
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await mod.state("busy");
+			// oxlint-disable-next-line no-await-in-loop -- one prompt after another, as Claude Code shows them.
+			await asked;
+		}
+
+		expect(mod.told("prompt")).toHaveLength(2);
+		expect(mod.printed).toEqual([]);
+	});
+});
+
+describe("a prompt in the turn after one that ended", () => {
+	it("is put to Loopback once Loopback has heard that turn's end, which would close it otherwise", async () => {
+		const heard = Promise.withResolvers<McpToolResult>();
+		const mod = load([never], undefined, undefined, { terminal: () => heard.promise });
+		const ended = mod.turn();
+		void mod.ask();
+		await settled();
+		expect(mod.calls).toEqual([]);
+
+		heard.resolve(TAKEN);
+		await ended;
+		await settled();
+		expect(mod.calls).toHaveLength(1);
+	});
+
+	it("is put to Loopback three seconds after that turn ended at most, where Loopback hasn't heard it", async () => {
+		const mod = load([never], undefined, undefined, { terminal: never });
+		void mod.turn();
+		void mod.ask();
+		await settled();
+		expect(mod.calls).toEqual([]);
+
+		const held = mod.sleeps.filter(({ by, seconds }) => by === "clock" && seconds < 10);
+		expect(held.map(({ seconds }) => Math.ceil(seconds))).toEqual([3]);
+		held[0]?.wake();
+		await settled();
+		expect(mod.calls).toHaveLength(1);
+	});
+
+	it("is put to Loopback at once where Loopback didn't answer the last call that told it a turn ended", async () => {
+		const mod = load([never], undefined, undefined, { terminal: never });
+		const first = mod.turn();
+		await settled();
+		mod.sleeps.find(({ seconds }) => seconds === 10)?.wake();
+		await first;
+
+		void mod.turn();
+		void mod.ask();
+		await settled();
+		expect(mod.calls).toHaveLength(1);
+	});
+
+	it("waits for its own agent's last turn alone", async () => {
+		const mod = load([never], undefined, undefined, {
+			terminal: (args) => (args["event"] === "subagent_turn" ? never() : Promise.resolve(TAKEN)),
+		});
+
+		await mod.turn();
+		void mod.turn("a1");
+		void mod.ask();
+		void mod.ask({ ...BUILD, agent_id: "a1" });
+		await settled();
+		expect(mod.calls.map(({ args }) => args["agent"])).toEqual([""]);
+	});
+
+	it("holds the settings hook's call too, where it asks in the mod's place", async () => {
+		const heard = Promise.withResolvers<McpToolResult>();
+
+		const mod = load([never], undefined, undefined, {
+			hold: "unheld",
+			terminal: () => heard.promise,
+		});
+
+		void mod.turn();
+		// The settings hook's call didn't reach the mod's check in time, so the mod stood down.
+		await mod.ask();
+		const before = mod.hookAsked();
+
+		const late = mod.settingsHook(BASH);
+		await settled();
+		expect(mod.hookAsked()).toBe(before);
+
+		heard.resolve(TAKEN);
+		await late;
+		expect(mod.hookAsked()).toBe(before + 1);
+		expect(mod.calls).toEqual([]);
 	});
 });

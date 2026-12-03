@@ -1,5 +1,5 @@
 /**
- * The part of Claude Code's mods API the mod uses, as the types Claude Code 2.1.332 writes for a mod
+ * The part of Claude Code's mods API the mod uses, as the types Claude Code 2.1.333 writes for a mod
  * say it (`.claude-plugin/types/claude-code/index.d.ts`), which it writes on the machine it runs on and
  * publishes in no package. So it is a copy: when `engines` in plugin.json moves to a later Claude
  * Code, copy the parts the mod uses again from the file that version writes, and name the version
@@ -140,6 +140,21 @@ export interface PostToolBatchInput {
 	readonly agent_id?: string;
 }
 
+/**
+ * What the session is doing: `busy` while a turn or a background agent runs, `waiting` while a prompt
+ * waits on the person, and what it waits on then, or `idle` (Claude Code 2.1.333 and later).
+ */
+export interface SessionState {
+	readonly status: "busy" | "waiting" | "idle";
+	readonly waitingFor?:
+		| "permission prompt"
+		| "input needed"
+		| "dialog open"
+		| "goal proposal"
+		| "sandbox request"
+		| "worker request";
+}
+
 /** A line to show, or nothing. */
 export interface Line {
 	readonly text?: string;
@@ -165,6 +180,10 @@ export interface Events {
 		readonly result: PromptSubmitResult;
 	};
 	readonly "session.end": { readonly input: { readonly reason: string }; readonly result: Line };
+	readonly "session.state": {
+		readonly input: SessionState;
+		readonly result: { readonly status: SessionState["status"] };
+	};
 	readonly "tool.call": { readonly input: ToolCallInput; readonly result: ToolCallResult };
 	readonly "tool.check": { readonly input: ToolCheckInput; readonly result: ToolCheckResult };
 	readonly "tool.judge": { readonly input: ToolJudgeInput; readonly result: ToolJudgeResult };

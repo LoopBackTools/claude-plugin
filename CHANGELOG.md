@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **The plugin needs Claude Code 2.1.333 or later.** It hears that you answered a permission prompt
+  in the terminal from Claude Code's `session.state` event, which 2.1.333 brought, and Claude Code
+  loads no part of a mod that hooks an event it doesn't know. On an older Claude Code, `claude plugin
+  update` keeps the version you have and says the new one needs 2.1.333, and a new install is
+  refused with the same words: run `claude update`.
+- **A permission prompt you answer in the terminal closes in your inbox at once.** It used to stay
+  live until the command had finished, and in your inbox until the agent's turn ended, so you could
+  still answer it there to no effect. The plugin now tells Loopback as soon as you answer, and the
+  ask closes "Answered in the terminal.". It needs `@loopbacktools/server` 0.8.3; an older server
+  refuses it, and the plugin then leaves the prompt to the turn's end, as before, printing nothing.
+- **A turn's end can no longer close the next turn's prompts.** The plugin used to tell Loopback a
+  turn ended without waiting, and a late one closed the prompts of a turn already started. It now
+  tells Loopback before the turn's end is behind it, ten seconds at most, and puts a prompt of that
+  agent's next turn to Loopback once Loopback has heard that end: three seconds after the turn ended
+  at most, and at once when Loopback didn't answer the last end it was told. Claude Code's own prompt
+  shows meanwhile. A session with no terminal (`claude -p`) now tells Loopback its last turn ended
+  before it exits.
+
 ## 0.9.0 (2026-12-02)
 
 The Claude Code plugin is 0.9.0. It keeps waiting for you through a dropped connection.

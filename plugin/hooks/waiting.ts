@@ -53,12 +53,20 @@ export interface Waiting {
 	readonly sent: Promise<void>;
 	/** Whether it is. */
 	isSent: boolean;
+	/** When it was made, by the machine's clock, in ms; 0 until it is. */
+	sentAt: number;
 	/** Says which of the two asks: the mod, true, or the settings hook, false. The first said stands. */
 	readonly settle: (modAsks: boolean) => void;
 	/** Which asks, once it is said. */
 	readonly modAsks: Promise<boolean>;
+	/** Which asks, as said so far: none yet, the mod, or the settings hook. */
+	asker: "mod" | "hook" | undefined;
 	/** Whether the settings hook's call for this prompt has been held back already. */
 	isHeld: boolean;
+	/** Whether Claude Code was heard waiting on the person over a permission prompt while this one was open. */
+	isShown: boolean;
+	/** Whether the person answered it in Claude Code's own prompt, which ended the wait. */
+	isAnswered: boolean;
 }
 
 /** The prompts being waited on, the oldest first. */
@@ -84,13 +92,21 @@ export const beginWait = (e: PermissionRequestInput): Waiting => {
 		arrived: arrived.promise,
 		send: () => {
 			wait.isSent = true;
+			wait.sentAt = Date.now();
 			sent.resolve();
 		},
 		sent: sent.promise,
 		isSent: false,
-		settle: modAsks.resolve,
+		sentAt: 0,
+		settle: (mod) => {
+			wait.asker ??= mod ? "mod" : "hook";
+			modAsks.resolve(mod);
+		},
 		modAsks: modAsks.promise,
+		asker: undefined,
 		isHeld: false,
+		isShown: false,
+		isAnswered: false,
 	};
 
 	waits.add(wait);
@@ -118,6 +134,30 @@ export const endWaits = (agent?: string, tool?: string) => {
 			(agent === undefined || wait.agent === agent) &&
 			(tool === undefined || wait.tool === tool)
 		) {
+			wait.end();
+		}
+	}
+};
+
+/**
+ * Marks every prompt waited on now as shown: Claude Code says it waits on the person over a permission
+ * prompt, its dialog among those open.
+ */
+export const showWaits = () => {
+	for (const wait of waits) {
+		wait.isShown = true;
+	}
+};
+
+/**
+ * Ends the wait on each prompt that was open when Claude Code was last heard waiting on the person over a
+ * permission prompt, as it waits on none now: the person answered each in its own dialog. A wait begun
+ * since is left, as Claude Code may not have shown it yet, and ends as before.
+ */
+export const endShownWaits = () => {
+	for (const wait of waits) {
+		if (wait.isShown) {
+			wait.isAnswered = true;
 			wait.end();
 		}
 	}
@@ -338,37 +378,71 @@ async function connected($: EngineInterface, key: string): Promise<string | unde
 }
 
 /**
- * What a wait comes to: the person's decision, as Claude Code takes it; `none`, so the terminal's prompt
- * decides, or has; Loopback's refusal of the call, which no second call would change; or `unreached`
- * when no call reached Loopback, so the settings hook's may.
+ * What a wait comes to: the person's decision, as Claude Code takes it; that the person answered in the
+ * terminal a permission prompt the mod's call put to Loopback, which Loopback is to close (`answered`, its
+ * id, and when that call was made); `none`, so the terminal's prompt decides, or has; Loopback's refusal of
+ * the call, which no second call would change; or `unreached` when no call reached Loopback, so the
+ * settings hook's may.
  */
 export type Outcome =
 	| { readonly decision: JsonObject }
 	| { readonly refusal: JsonObject }
+	| { readonly answered: string; readonly sentAt: number }
 	| "none"
 	| "unreached";
 
 /**
  * Waits for the person on the prompt `e` is for, as `wait` is ended or they decide. It asks only once the
- * settings hook's call is held back, so one prompt has one asker. It comes to `unreached`, and the settings
- * hook asks, where that call doesn't come to be held, as managed settings own it, and where Loopback isn't
- * connected or has no such tool for a mod.
+ * settings hook's call is held back, so one prompt has one asker, and once `heard` says Loopback has heard
+ * the end of the agent's last turn, so that end can't close the prompt. It comes to `unreached`, and the
+ * settings hook asks, where that call doesn't come to be held, as managed settings own it, and where
+ * Loopback isn't connected or has no such tool for a mod. Once the prompt is behind Claude Code, neither
+ * asks.
  */
 export async function decisionOn(
 	$: EngineInterface,
 	key: string,
 	e: PermissionRequestInput,
 	wait: Waiting,
+	heard: () => Promise<void>,
+): Promise<Outcome> {
+	let outcome: Outcome = "none";
+
+	try {
+		outcome = await waitedOn($, key, e, wait, heard);
+
+		return outcome;
+	} finally {
+		// The settings hook asks only where no call of the mod's could reach Loopback.
+		wait.settle(outcome !== "unreached");
+		wait.end();
+	}
+}
+
+/** What the wait on a prompt came to as it ended: the person's answer in the terminal, for a prompt the mod's call put to Loopback, or nothing. */
+const endOf = (wait: Waiting, tool: string, promptId: string): Outcome =>
+	wait.isAnswered && wait.isSent && tool === "ask_permission"
+		? { answered: promptId, sentAt: wait.sentAt }
+		: "none";
+
+/** `decisionOn`'s wait itself, which leaves who asks to it. */
+async function waitedOn(
+	$: EngineInterface,
+	key: string,
+	e: PermissionRequestInput,
+	wait: Waiting,
+	heard: () => Promise<void>,
 ): Promise<Outcome> {
 	const { tool, args } = putWith(e);
-	const prompt = { ...args, promptId: crypto.randomUUID() };
+	const promptId = crypto.randomUUID();
+	const prompt = { ...args, promptId };
 	let server: string | undefined;
 	let reached = false;
 	let clocked = 0;
 	let failures = 0;
 	let defects = 0;
 
-	try {
+	{
 		const first = await Promise.race([
 			wait.over,
 			wait.arrived,
@@ -383,18 +457,31 @@ export async function decisionOn(
 			return "unreached";
 		}
 
+		// The settings hook's call is held meanwhile, at most until it is held no longer (`HELD_MS`).
+		if ((await Promise.race([wait.over, heard()])) === "over") {
+			return "none";
+		}
+
 		const until = await lastUntil($);
 
 		for (;;) {
 			// Looked up until it is found, and then only called: the call connects a server that has dropped,
-			// where looking it up says it hasn't.
-			// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it is over.
-			server ??= await connected($, key);
+			// where looking it up says it hasn't. A lookup that hangs ends with the wait.
+			if (server === undefined) {
+				// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it is over.
+				const found = await Promise.race([wait.over, connected($, key)]);
+
+				if (found === "over") {
+					return endOf(wait, tool, promptId);
+				}
+
+				server = found;
+			}
 
 			if (server !== undefined && !reached) {
-				// The settings hook's call was held as long as it can be, so it asks.
-				// oxlint-disable-next-line no-await-in-loop -- said at once where it is said at all.
-				if (!(await Promise.race([wait.modAsks, Promise.resolve(true)]))) {
+				// The settings hook's call was held as long as it can be, so it asks. Read and sent with nothing
+				// between, so the hold can't run out after the one and before the other.
+				if (wait.asker === "hook") {
 					return "unreached";
 				}
 
@@ -428,7 +515,7 @@ export async function decisionOn(
 			wait.settle(true);
 
 			if (answer === "over") {
-				return "none";
+				return endOf(wait, tool, promptId);
 			}
 
 			if (answer === "silent") {
@@ -466,15 +553,15 @@ export async function decisionOn(
 			// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it is over.
 			const given = await Promise.race([wait.over, paused($, seconds, clocked)]);
 
-			if (given === "over" || given === "spent") {
+			if (given === "over") {
+				return endOf(wait, tool, promptId);
+			}
+
+			if (given === "spent") {
 				return "none";
 			}
 
 			clocked = given;
 		}
-	} finally {
-		// Nothing once the mod asks; where it never did, the settings hook does.
-		wait.settle(false);
-		wait.end();
 	}
 }

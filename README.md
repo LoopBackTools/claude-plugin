@@ -1,7 +1,7 @@
 # Loopback for Claude Code
 
 The Claude Code plugin for [Loopback](https://loopback.tools): Claude Code's questions, plans and
-permission prompts in your Loopback inbox. It needs Claude Code (2.1.326 or later).
+permission prompts in your Loopback inbox. It needs Claude Code (2.1.333 or later).
 
 ```sh
 claude plugin install loopback --marketplace LoopBackTools/claude-plugin

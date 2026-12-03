@@ -109,10 +109,17 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
 
 - **A plan you approved there** closes its review at once, as "Approved in the terminal.", with the
   plan it went ahead with.
-- **A permission prompt you answered there** closes when the agent's turn ends, as "Closed when the
-  agent's turn ended.": the main agent's, or a subagent's when its own ends. An interrupt and an API
-  error end a turn too. The main agent's turn leaves a subagent's asks open, as its prompt may still
-  be waiting.
+- **A permission prompt you answered there** closes at once, as "Answered in the terminal.". Claude Code
+  says when it no longer waits on you over a permission prompt (its `session.state` event, from 2.1.333),
+  and the mod then tells Loopback which prompt you answered, through `terminal_answered` with the
+  prompt's id, a second after its own first call for that prompt went out, so that call is in Loopback
+  before it. Claude Code says so once every prompt it shows is answered, so a prompt it showed while
+  you were answering another closes as below.
+- **Otherwise it closes when the agent's turn ends**, as "Closed when the agent's turn ended.": the main
+  agent's, or a subagent's when its own ends. An interrupt and an API error end a turn too. The main
+  agent's turn leaves a subagent's asks open, as its prompt may still be waiting. So does a prompt the
+  settings hook asked, which names no prompt; and every prompt, with a Loopback server before 0.8.3,
+  which refuses the close: the mod then tells it no more closes in that session, printing nothing.
 - **Until then the ask stays in your inbox.** An Allow you give it there
   comes too late for that call. The same command again is a new prompt, and asks you afresh.
   Where Claude Code skips the mod, an Allow given before the turn ends still reaches the next identical
@@ -124,9 +131,31 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
   anything last waited on it.
 
 For a plan or a permission prompt, Claude Code's own prompt still shows in the terminal while you're
-asked in the inbox, and the first answer wins. With no terminal (`claude -p`), a permission prompt
-waits for your answer in the inbox, where Claude Code alone would refuse the call at once. A plan
-review or permission ask you dismiss gives no decision, so the terminal's prompt decides.
+asked in the inbox, and the first answer wins.
+
+## The end of a turn
+
+The mod tells Loopback each turn's end, the main agent's and a subagent's, as its `turn.complete` hook
+runs, and the hook waits for Loopback's answer, ten seconds at most, and not at all when Loopback isn't
+connected. A session with no terminal (`claude -p`) waits for the hook before it exits, so its last turn's
+end reaches Loopback.
+
+Claude Code doesn't wait for that hook to start the next turn: a prompt typed during a turn starts the
+next one at once, and its first tool call can ask your permission before Loopback has heard the last
+turn end (measured on 2.1.335). A turn's end closes the agent's open prompts, so a late one would close
+the new turn's prompt too. So a plan or permission prompt of the agent's next turn is put to Loopback
+once Loopback has heard that end: three seconds after the turn ended at most, and at once when Loopback
+didn't answer the last call that told it a turn ended. Claude Code's own prompt shows in the terminal
+meanwhile. The settings hook, where it asks in the mod's place, waits the same way.
+
+What this leaves:
+
+- **A turn's end that takes Loopback longer than three seconds** can still arrive after the next turn's
+  prompt, and close it. The terminal's prompt then decides.
+- **Managed settings that enable the plugin** leave the asking to its settings hook, whose call the mod
+  can't hold, so it isn't held for a turn's end either. With no terminal (`claude -p`), a permission prompt
+  waits for your answer in the inbox, where Claude Code alone would refuse the call at once. A plan
+  review or permission ask you dismiss gives no decision, so the terminal's prompt decides.
 
 ## When the connection drops
 
@@ -146,8 +175,8 @@ The plugin keeps waiting for your answer to a plan or a permission prompt, howev
   the prompt to the terminal. If Loopback says when to try again, the mod waits that long, a minute at
   most, and calls again. If the server itself fails, the mod tries five more times, about a minute in
   all, then leaves the prompt to the terminal.
-- **When it stops.** The mod stops when you answer in Loopback, when another hook decides or stops the
-  turn, when the call has run or failed, when all of the agent's calls in that step are done (one you
+- **When it stops.** The mod stops when you answer in Loopback, when you answer in the terminal, when
+  another hook decides or stops the turn, when the call has run or failed, when all of the agent's calls in that step are done (one you
   refused in the terminal among them), when ExitPlanMode is done, for a plan, or when the agent's turn or
   the session ends. In a session with no terminal (`claude -p`), it stops after an hour, and Claude Code
   refuses the call.
@@ -160,8 +189,9 @@ held back the hook's call. The hook asks instead, with no reconnecting, in these
 
 - **Managed settings enable the plugin.** The mod can't hold back the hook there, so it leaves the
   asking to it. The plugin then works as 0.8.4 did.
-- **Managed settings are on the machine, and you enabled the plugin yourself.** Claude Code skips the mod.
-  With `allowManagedHooksOnly`, it runs neither, and prompts stay in the terminal.
+- **Managed settings load only managed mods (`allowManagedModsOnly`), and you enabled the plugin
+  yourself.** Claude Code skips the mod. With `allowManagedHooksOnly`, it runs neither, and prompts stay
+  in the terminal.
 - **The hook's call doesn't reach the mod within a second.** This happens when Loopback is reconnecting
   as the prompt appears, when another hook beneath the mod is slow, or on a very busy machine. That one
   prompt is asked once, without reconnecting.
@@ -177,8 +207,9 @@ as they would without the mod:
 - **What another hook changes is kept:** the input it rewrites, the rules it adds, and a stop.
 - When another hook decides, the ask stays in your inbox until the agent's turn ends.
 
-**After you answer in the terminal**, the ask stays in your inbox until the command has finished. An
-answer you give there in the meantime does nothing: a Deny doesn't stop a command you allowed.
+**After you answer in the terminal**, the mod stops waiting and the ask closes, as "Answering in the
+terminal first" says. Where it stays in your inbox, until the command has finished or the turn ends, an
+answer you give there does nothing: a Deny doesn't stop a command you allowed.
 
 ## What the hooks send
 

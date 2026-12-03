@@ -247,6 +247,7 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 		"classic.PostToolUseFailure": [],
 		"prompt.submit": [],
 		"session.end": [],
+		"session.state": [],
 		"tool.call": [],
 		"tool.check": [],
 		"tool.judge": [],
@@ -375,6 +376,26 @@ const decode = Schema.decodeUnknownExit(TerminalAnsweredInput, { onExcessPropert
 
 /** session_project's input as the server's schema reads it, refusing any field it doesn't take. */
 const decodeNamed = Schema.decodeUnknownExit(SessionProjectInput, { onExcessProperty: "error" });
+
+/** Whether `promise` is still pending once everything started has had time to get as far as it can. */
+const isPending = async (promise: Promise<unknown>) => {
+	let done = false;
+
+	void promise.then(
+		() => {
+			done = true;
+		},
+		() => {
+			done = true;
+		},
+	);
+
+	await new Promise((resolve) => {
+		setTimeout(resolve, 30);
+	});
+
+	return !done;
+};
 
 /** Lets every wait the mod has begun run out. */
 const runOut = async (mod: ReturnType<typeof load>) => {
@@ -699,12 +720,30 @@ describe("a turn's end", () => {
 		expect(mod.submitted).toEqual([]);
 	});
 
-	it("never waits for Loopback", async () => {
-		const mod = load({ connect: never });
+	it.each<readonly [string, Answers, Partial<TurnCompleteInput>]>([
+		["connecting hangs", { connect: never }, {}],
+		["its call hangs", { terminalAnswered: never }, {}],
+		["a subagent's call hangs", { terminalAnswered: never }, { agentId: "a1" }],
+	])("waits for Loopback to hear it, ten seconds at most, as %s", async (_, answers, e) => {
+		const mod = load(answers);
+		const turn = mod.turn(e);
+		expect(await isPending(turn)).toBe(true);
+		expect(mod.sleeps.map(({ ms }) => ms)).toEqual([10_000]);
+		await runOut(mod);
+		expect(await turn).toBe(CORE);
+	});
+
+	it("waits not at all where Loopback isn't connected", async () => {
+		const mod = load({ connect: refused("failed") });
 		expect(await mod.turn()).toBe(CORE);
 		expect(await mod.turn({ agentId: "a1" })).toBe(CORE);
-		const other = load({ terminalAnswered: never });
-		expect(await other.turn()).toBe(CORE);
+		expect(mod.sleeps.map(({ signal }) => signal?.aborted)).toEqual([true, true]);
+	});
+
+	it("never waits for the turn it sends back, which starts only once the turn's end is behind it", async () => {
+		const mod = load({ submit: never });
+		expect(await mod.turn(ASKING)).toBe(CORE);
+		expect(mod.submitted).toHaveLength(1);
 	});
 });
 
@@ -1373,13 +1412,15 @@ describe("when Loopback hangs", () => {
 	];
 
 	it.each(hung)(
-		"a turn's end holds nothing and prints one line, as %s hangs",
+		"a turn's end holds its own end ten seconds at most and prints one line, as %s hangs",
 		async (_, answers) => {
 			const mod = load(answers);
-			expect(await mod.turn(ASKING)).toBe(CORE);
+			const turn = mod.turn(ASKING);
+			expect(await isPending(turn)).toBe(true);
 			expect(mod.sleeps.map(({ ms }) => ms)).toEqual([10_000]);
 			expect(mod.printed).toEqual([]);
 			await runOut(mod);
+			expect(await turn).toBe(CORE);
 			expect(mod.printed).toEqual([LINE]);
 			expect(mod.submitted).toEqual([]);
 		},
@@ -1420,8 +1461,10 @@ describe("when Loopback hangs", () => {
 	it("says nothing of an answer that comes after the wait for it", async () => {
 		const { promise, resolve: late } = Promise.withResolvers<McpToolResult>();
 		const mod = load({ terminalAnswered: () => promise });
-		await mod.turn(ASKING);
+		const turn = mod.turn(ASKING);
+		await settled();
 		await runOut(mod);
+		await turn;
 		late(answer(JSON.stringify(refusal("plan.paused", "Paused.")), true));
 		await settled();
 		expect(mod.printed).toEqual([LINE]);

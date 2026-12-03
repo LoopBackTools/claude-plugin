@@ -2,7 +2,15 @@ import type { EngineInterface, On, PermissionRequestResult } from "claude-code";
 import { asks } from "./asking.js";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { Json, JsonObject } from "./json.js";
-import { beginWait, decisionOn, endCall, endWaits, isAsked } from "./waiting.js";
+import {
+	beginWait,
+	decisionOn,
+	endCall,
+	endShownWaits,
+	endWaits,
+	isAsked,
+	showWaits,
+} from "./waiting.js";
 
 /**
  * The plugin's mod: what Claude Code does that the settings hooks beside it can't follow. It turns
@@ -40,6 +48,15 @@ const CHECK_MS = 3000;
 
 /** How long a permission prompt waits for Loopback to hear the session's project. */
 const NAMING_MS = 3000;
+
+/**
+ * How long after an agent's turn ended a prompt of its next turn waits for Loopback to hear that end: as
+ * long as Claude Code holds a turn's first request for its start's hooks.
+ */
+const HEARD_MS = 3000;
+
+/** How long after a prompt's first call its close waits, so it reaches Loopback after that call. */
+const SENT_MS = 1000;
 
 /** Why Loopback can't take a call: the cause, which is said once, and the line that says it. */
 interface Unable {
@@ -102,6 +119,15 @@ interface Session {
 	typed: boolean;
 	/** Loopback being told the project of the session's root, by that root, until it has heard it. */
 	naming: { readonly root: string; readonly told: Promise<boolean> } | undefined;
+	/**
+	 * The end of each agent's last turn, by its id, empty for the main one: when it ended, and Loopback
+	 * hearing it, which a prompt of that agent's next turn waits for (`endHeard`).
+	 */
+	readonly ends: Map<string, { readonly at: number; readonly heard: Promise<boolean> }>;
+	/** Whether Loopback answered the last call that told it what the terminal answered. */
+	reachable: boolean;
+	/** Whether Loopback closes one prompt's ask as the terminal answers it: a server before it refuses that. */
+	closesPrompts: boolean;
 }
 
 /**
@@ -196,6 +222,11 @@ const refusalIn = (text: string): Unable | undefined => {
 	return refused === null ? undefined : refusedBy(fieldsOf(refused));
 };
 
+/** Whether an answer says Loopback was reached: not when it couldn't be connected to, or didn't answer. */
+const reached = (answer: Answer) =>
+	!("unable" in answer) ||
+	(answer.unable !== NO_ANSWER && !answer.unable.cause.startsWith("connect."));
+
 /**
  * Tells Loopback what the terminal answered, printing why when it can't be told or takes no new asks.
  * Whether it takes them, by the plugin's own server.
@@ -207,6 +238,7 @@ const tell = async (
 ): Promise<boolean> => {
 	const answer = await within($, CALL_MS, terminalAnswered($, answered));
 	const unable = "unable" in answer ? answer.unable : refusalIn(answer.text);
+	session.reachable = reached(answer);
 
 	if (unable !== undefined) {
 		say($, session, unable);
@@ -215,19 +247,94 @@ const tell = async (
 	return unable === undefined && "own" in answer && answer.own;
 };
 
-/** Tells Loopback the main agent's turn ended and, where it asked and asks are taken, sends it back. */
-const endTurn = async ($: EngineInterface, session: Session, asking: boolean) => {
-	const takesAsks = await tell($, session, { event: "turn" });
+/**
+ * Tells Loopback the turn of `agent`, empty for the main agent, ended, keeping when and Loopback hearing
+ * it for the agent's next prompt. Whether Loopback takes new asks, by the plugin's own server.
+ */
+const endTurn = ($: EngineInterface, session: Session, agent: string, answered: JsonObject) => {
+	const heard = tell($, session, answered);
+	session.ends.set(agent, { at: Date.now(), heard });
 
-	if (takesAsks && asking) {
-		session.sentBack = true;
+	return heard;
+};
 
-		try {
-			const { drop } = await $.prompt.submit({ text: SENT_BACK });
+/**
+ * Sends the main agent's turn back, to ask through Loopback. Not waited for: Claude Code answers it as the
+ * turn it starts begins, which in a session with no terminal is once this turn's end is behind it.
+ */
+const sendBack = ($: EngineInterface, session: Session) => {
+	session.sentBack = true;
+
+	void $.prompt.submit({ text: SENT_BACK }).then(
+		({ drop }) => {
 			session.sentBack &&= drop === undefined;
-		} catch {
+		},
+		() => {
 			session.sentBack = false;
+		},
+	);
+};
+
+/**
+ * Once Loopback has heard the end of the last turn of `agent`, so a prompt of its next turn reaches
+ * Loopback after it, as that end closes the turn's asks: Claude Code starts the next turn's tool calls
+ * without waiting for the last turn's end to be told. No longer than `HEARD_MS` after that turn ended,
+ * and not at all while Loopback didn't answer the last call that told it what the terminal answered. It
+ * never throws.
+ */
+const endHeard = async ($: EngineInterface, session: Session, agent: string): Promise<void> => {
+	const end = session.ends.get(agent);
+	const left = end === undefined ? 0 : end.at + HEARD_MS - Date.now();
+
+	if (end === undefined || left <= 0 || !session.reachable) {
+		return;
+	}
+
+	try {
+		await doneWithin(
+			$,
+			left,
+			end.heard.then(() => true),
+		);
+	} catch {
+		// A clock that won't time it: the prompt goes on.
+	}
+};
+
+/**
+ * Tells Loopback the person answered in the terminal the prompt `promptId` names, which the mod's call
+ * made at `sentAt` put to Loopback, so its ask closes at once: once that call has been out `SENT_MS`, so
+ * it reaches Loopback after that call. A server before it refuses the call: nothing is printed, and it
+ * isn't told again in the session, so the ask closes with the turn, as it did. It never throws.
+ */
+const closePrompt = async (
+	$: EngineInterface,
+	session: Session,
+	agent: string,
+	{ answered: promptId, sentAt }: { readonly answered: string; readonly sentAt: number },
+) => {
+	if (!session.closesPrompts) {
+		return;
+	}
+
+	const left = sentAt + SENT_MS - Date.now();
+
+	try {
+		if (left > 0) {
+			await $.clock.sleep(left);
 		}
+
+		const answer = await within(
+			$,
+			CALL_MS,
+			terminalAnswered($, { event: "prompt", agent, promptId }),
+		);
+
+		if ("unable" in answer && answer.unable.cause === "request.invalid") {
+			session.closesPrompts = false;
+		}
+	} catch {
+		// A clock that won't time it: the ask closes with the turn.
 	}
 };
 
@@ -348,9 +455,14 @@ const rulesOf = ({ updatedPermissions }: JsonObject): ReadonlyArray<Json> =>
 
 /**
  * What the hooks beneath said with the person's `decision`: a refusal of either side's stands, and of two
- * allows, what another hook rewrote stands, and both sides' rules are added. Whatever else a hook said is kept.
+ * allows, what another hook rewrote stands, but for a plan, where the plan the person approved stands,
+ * notes from their review and all; and both sides' rules are added. Whatever else a hook said is kept.
  */
-const merged = (result: PermissionRequestResult, decision: JsonObject): PermissionRequestResult => {
+const merged = (
+	result: PermissionRequestResult,
+	decision: JsonObject,
+	isPlan: boolean,
+): PermissionRequestResult => {
 	const { decision: other } = result;
 
 	if (other === undefined || denies(decision)) {
@@ -362,7 +474,7 @@ const merged = (result: PermissionRequestResult, decision: JsonObject): Permissi
 	}
 
 	const rules = [...rulesOf(decision), ...rulesOf(other)];
-	const both = { ...decision, ...other };
+	const both = isPlan ? { ...other, ...decision } : { ...decision, ...other };
 
 	return {
 		...result,
@@ -390,6 +502,9 @@ export function register(on: On, options: JsonObject = {}) {
 		sentBack: false,
 		typed: false,
 		naming: undefined,
+		ends: new Map(),
+		reachable: true,
+		closesPrompts: true,
 	};
 
 	on("session.end", async (_, e, next) => {
@@ -400,6 +515,9 @@ export function register(on: On, options: JsonObject = {}) {
 		session.sentBack = false;
 		session.typed = false;
 		session.naming = undefined;
+		session.ends.clear();
+		session.reachable = true;
+		session.closesPrompts = true;
 
 		return await next(e);
 	});
@@ -429,8 +547,9 @@ export function register(on: On, options: JsonObject = {}) {
 			return await next(e);
 		}
 
+		const agent = e.agent_id ?? "";
 		const wait = beginWait(e);
-		const asked = decisionOn($, SERVER, e, wait);
+		const asked = decisionOn($, SERVER, e, wait, async () => await endHeard($, session, agent));
 		const beneath = next(e);
 
 		// A hook beneath that decides first, or stops the turn, leaves the person nothing to, so the wait is ended
@@ -458,7 +577,25 @@ export function register(on: On, options: JsonObject = {}) {
 			return result;
 		}
 
-		return merged(result, outcome.decision);
+		if ("answered" in outcome) {
+			await closePrompt($, session, agent, outcome);
+
+			return result;
+		}
+
+		return merged(result, outcome.decision, e.tool_name === "ExitPlanMode");
+	});
+
+	// Claude Code waits on the person over a permission prompt while its dialog is open, and on nothing of the
+	// kind once they have answered every one open: the prompts open as it began waiting were answered then.
+	on("session.state", async (_, e, next) => {
+		if (e.status === "waiting" && e.waitingFor === "permission prompt") {
+			showWaits();
+		} else {
+			endShownWaits();
+		}
+
+		return await next(e);
 	});
 
 	// The terminal's prompt was answered once the call it was for has run or failed, or every call of its
@@ -491,20 +628,28 @@ export function register(on: On, options: JsonObject = {}) {
 			const input = fieldsOf(e.input);
 
 			if (next.origin.plugin === "engine") {
-				// A server the person named otherwise is known by the fields these two tools' calls alone carry.
+				// A server the person named otherwise is known by the fields its tools' calls alone carry.
 				return /loopback/i.test(e.tool) ||
-					(/(?:ask_permission|review_plan)$/.test(e.tool) &&
-						input["session"] !== undefined &&
-						input["cwd"] !== undefined)
+					(input["session"] !== undefined &&
+						((/(?:ask_permission|review_plan)$/.test(e.tool) && input["cwd"] !== undefined) ||
+							(e.tool.endsWith("__terminal_answered") && input["event"] !== undefined) ||
+							(e.tool.endsWith("__session_project") && input["project"] !== undefined)))
 					? NOT_THE_MODELS
 					: await next(e);
 			}
 
-			return next.origin.plugin === "hook:PermissionRequest" &&
-				e.tool.startsWith(OWN_TOOLS) &&
-				(await isAsked($, input))
-				? { decision: "deny", reason: "The Loopback plugin is asking already." }
-				: await next(e);
+			if (next.origin.plugin !== "hook:PermissionRequest" || !e.tool.startsWith(OWN_TOOLS)) {
+				return await next(e);
+			}
+
+			if (await isAsked($, input)) {
+				return { decision: "deny", reason: "The Loopback plugin is asking already." };
+			}
+
+			// It asks in the mod's place, once Loopback has heard the end of its agent's last turn.
+			await endHeard($, session, textOf(input["agent"]) ?? "");
+
+			return await next(e);
 		},
 	).catch(async (_, e, next) => (next.origin.plugin === "engine" ? NOT_THE_MODELS : await next(e)));
 
@@ -598,12 +743,14 @@ export function register(on: On, options: JsonObject = {}) {
 		return result;
 	});
 
+	// A turn's end is told before the hook ends, ten seconds at most, so a session with no terminal tells it
+	// before it exits; Claude Code starts the next turn meanwhile, whose prompts wait for it (`endHeard`).
 	on("turn.complete", async ($, e, next) => {
 		endWaits(e.agentId ?? "");
 		session.redirected.delete(e.agentId ?? "");
 
 		if (e.agentId !== undefined) {
-			void tell($, session, { event: "subagent_turn", agent: e.agentId });
+			await endTurn($, session, e.agentId, { event: "subagent_turn", agent: e.agentId });
 
 			return await next(e);
 		}
@@ -619,7 +766,10 @@ export function register(on: On, options: JsonObject = {}) {
 
 		session.asked = false;
 		session.sentBack = false;
-		void endTurn($, session, asking);
+
+		if ((await endTurn($, session, "", { event: "turn" })) && asking) {
+			sendBack($, session);
+		}
 
 		return await next(e);
 	});
