@@ -12,14 +12,14 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(eslint@10.15.0)(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/client':
-        specifier: 0.8.4
-        version: 0.8.4(effect@4.1.4)
+        specifier: 0.8.5
+        version: 0.8.5(effect@4.1.4)
       '@loopbacktools/contract':
-        specifier: 0.8.4
-        version: 0.8.4(effect@4.1.4)
+        specifier: 0.8.5
+        version: 0.8.5(effect@4.1.4)
       '@loopbacktools/server':
-        specifier: 0.8.4
-        version: 0.8.4(effect@4.1.4)
+        specifier: 0.8.5
+        version: 0.8.5(effect@4.1.4)
       '@oxlint/plugins':
         specifier: 1.94.0
         version: 1.94.0
@@ -152,13 +152,13 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@loopbacktools/client@0.8.4':
-    resolution: {integrity: sha512-XVG/C9E0Cws1dQW+SjSMrvzAQz5b78EMaiD3kd49u1gNzfozIg4RWhOpQ6UugKDEN+qbPMw2k5KvK9fU5z6BlQ==}
+  '@loopbacktools/client@0.8.5':
+    resolution: {integrity: sha512-APB9YrSPwm+sHVrFE5LBOMEAQ2FNZ7HxLAXyN8BsXFJDbdRizpxj7ioc0GJoNKuWj0LbVJHT6hNqxpKi9o5qTg==}
     peerDependencies:
       effect: ^4.1.4
 
-  '@loopbacktools/contract@0.8.4':
-    resolution: {integrity: sha512-x/WFwR0Szlse4J10/Wnh1wAX6NzGxrew+wRh+WjaiOlAdmRPthUcnX7/TfstfyBP6nBglqKqCIe+D2xpu+DG5A==}
+  '@loopbacktools/contract@0.8.5':
+    resolution: {integrity: sha512-4MP2mGBP2cQ9b/FY+tPCFnELHocPVCzpqXSQKEmRYp8ozp81X8p5rs4w3l3t86/na4Du1UvhsujcsuAgt8Io6Q==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
@@ -175,8 +175,8 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/server@0.8.4':
-    resolution: {integrity: sha512-7ClQaGW7HOO+r+MqPaV69ypCEAcglr2c6ws5B7tkzMZKj5WN8pwLl4GmgFQVWyV875NLyQXRBCnSa8Ca2ePV+Q==}
+  '@loopbacktools/server@0.8.5':
+    resolution: {integrity: sha512-P0MBYKqB7vcnIgKIfd1B/SU2L2UKXh126E/JpqSmuTwjKdzD+FbgDZ//Dw320t4XGz7Guz9eyrHbeGyXltRxRw==}
     peerDependencies:
       effect: ^4.1.4
 
@@ -1497,9 +1497,9 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@loopbacktools/client@0.8.4(effect@4.1.4)':
+  '@loopbacktools/client@0.8.5(effect@4.1.4)':
     dependencies:
-      '@loopbacktools/contract': 0.8.4(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.5(effect@4.1.4)
       effect: 4.1.4
     transitivePeerDependencies:
       - '@typespec/compiler'
@@ -1507,15 +1507,15 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@0.8.4(effect@4.1.4)':
+  '@loopbacktools/contract@0.8.5(effect@4.1.4)':
     dependencies:
       effect: 4.1.4
 
-  '@loopbacktools/server@0.8.4(effect@4.1.4)':
+  '@loopbacktools/server@0.8.5(effect@4.1.4)':
     dependencies:
       '@effect/sql-sqlite-do': 4.1.4(effect@4.1.4)
       '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.8.4(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.5(effect@4.1.4)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.1.4
       hono: 4.13.19
