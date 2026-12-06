@@ -1,0 +1,13 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	// The mod alone, as Claude Code gives it a world: ES2023 and the web APIs its types declare, no Node.
+	// tsconfig.json checks it beside the tests, which run on Node and read their types from it.
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"target": "ES2023",
+		"lib": ["ES2023"],
+		"types": []
+	},
+	"include": ["plugin/hooks", "test/claude-code.d.ts", "test/claude-code-globals.d.ts"],
+	"exclude": []
+}

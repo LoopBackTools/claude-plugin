@@ -1,8 +1,9 @@
 import type {
 	EngineInterface,
 	McpToolResult,
-	PermissionRequestInput,
-	PostToolUseInput,
+	PermissionRequestHookInput,
+	PostToolUseFailureHookInput,
+	PostToolUseHookInput,
 } from "claude-code";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { JsonObject } from "./json.js";
@@ -72,12 +73,24 @@ export interface Waiting {
 /** The prompts being waited on, the oldest first. */
 const waits = new Set<Waiting>();
 
+/** A promise and what settles it, as `Promise.withResolvers` gives, which is ES2024: a mod is given ES2023. */
+const resolvers = <T>() => {
+	// Set as the promise is made: its executor runs at once.
+	let resolve!: (value: T) => void;
+
+	const promise = new Promise<T>((settle) => {
+		resolve = settle;
+	});
+
+	return { promise, resolve };
+};
+
 /** Begins the wait on the prompt `e` is for. */
-export const beginWait = (e: PermissionRequestInput): Waiting => {
-	const over = Promise.withResolvers<"over">();
-	const arrived = Promise.withResolvers<"arrived">();
-	const sent = Promise.withResolvers<void>();
-	const modAsks = Promise.withResolvers<boolean>();
+export const beginWait = (e: PermissionRequestHookInput): Waiting => {
+	const over = resolvers<"over">();
+	const arrived = resolvers<"arrived">();
+	const sent = resolvers<void>();
+	const modAsks = resolvers<boolean>();
 
 	const wait: Waiting = {
 		agent: e.agent_id ?? "",
@@ -115,7 +128,7 @@ export const beginWait = (e: PermissionRequestInput): Waiting => {
 };
 
 /** Ends the oldest wait on a tool call that has run or failed: the terminal's prompt on it was answered. */
-export const endCall = (e: PostToolUseInput) => {
+export const endCall = (e: PostToolUseHookInput | PostToolUseFailureHookInput) => {
 	const input = JSON.stringify(e.tool_input);
 
 	for (const wait of waits) {
@@ -234,7 +247,7 @@ interface Put {
 }
 
 /** The tool a prompt is put to the person with, and its input, less the prompt's id. */
-const putWith = (e: PermissionRequestInput): Put => {
+const putWith = (e: PermissionRequestHookInput): Put => {
 	const from = { session: e.session_id, agent: e.agent_id ?? "", cwd: e.cwd };
 
 	if (e.tool_name === "ExitPlanMode") {
@@ -402,7 +415,7 @@ export type Outcome =
 export async function decisionOn(
 	$: EngineInterface,
 	key: string,
-	e: PermissionRequestInput,
+	e: PermissionRequestHookInput,
 	wait: Waiting,
 	heard: () => Promise<void>,
 ): Promise<Outcome> {
@@ -429,7 +442,7 @@ const endOf = (wait: Waiting, tool: string, promptId: string): Outcome =>
 async function waitedOn(
 	$: EngineInterface,
 	key: string,
-	e: PermissionRequestInput,
+	e: PermissionRequestHookInput,
 	wait: Waiting,
 	heard: () => Promise<void>,
 ): Promise<Outcome> {

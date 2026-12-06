@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A hook of the plugin's that fails leaves Claude Code as it is without the plugin, and says so.**
+  Each hook whose answer could refuse what was asked has an explicit `.catch`: where one throws or runs
+  out of time, Claude Code's own answer stands (the terminal's prompt, its question dialog, auto mode's
+  verdict), nothing it already did runs again, and the session prints one line, "The Loopback plugin
+  failed (…), and Claude Code went on without it.". Claude Code used to skip such a hook with nothing
+  said outside its debug log.
 - **minimatch 11.0.10**, under the lint tools, for GHSA-3924-r96c-gp9w.
 
 ## 0.10.0 (2026-12-03)

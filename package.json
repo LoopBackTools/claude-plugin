@@ -20,7 +20,7 @@
 	"type": "module",
 	"scripts": {
 		"hooks:sync": "node scripts/hook-matchers.ts && oxfmt plugin/hooks/hooks.json",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p tools/architecture",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.hooks.json && tsc --noEmit -p tools/architecture",
 		"lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",

@@ -112,7 +112,7 @@ export interface TurnCompleteInput {
 }
 
 /** A permission prompt Claude Code is about to show, as its settings hook hears it. */
-export interface PermissionRequestInput {
+export interface PermissionRequestHookInput {
 	readonly tool_name: string;
 	readonly tool_input: unknown;
 	readonly session_id: string;
@@ -121,22 +121,29 @@ export interface PermissionRequestInput {
 }
 
 /** The decision a hook gives on one, or none, and what else it says. */
-export interface PermissionRequestResult {
+interface PermissionRequestResult {
 	readonly decision?: JsonObject;
 	readonly block?: string;
 	readonly preventContinuation?: boolean;
 	readonly stopReason?: string;
 }
 
-/** A tool call that ran, or failed, as its settings hook hears it. */
-export interface PostToolUseInput {
+/** A tool call that ran, as its settings hook hears it. */
+export interface PostToolUseHookInput {
+	readonly tool_name: string;
+	readonly tool_input: unknown;
+	readonly agent_id?: string;
+}
+
+/** A tool call that failed, as its settings hook hears it. */
+export interface PostToolUseFailureHookInput {
 	readonly tool_name: string;
 	readonly tool_input: unknown;
 	readonly agent_id?: string;
 }
 
 /** A batch of an agent's tool calls, each of which has run, failed or been refused. */
-export interface PostToolBatchInput {
+export interface PostToolBatchHookInput {
 	readonly agent_id?: string;
 }
 
@@ -163,16 +170,19 @@ export interface Line {
 /** Each event the mod hears: what it carries, and what its hooks answer. */
 export interface Events {
 	readonly "classic.PermissionRequest": {
-		readonly input: PermissionRequestInput;
+		readonly input: PermissionRequestHookInput;
 		readonly result: PermissionRequestResult;
 	};
-	readonly "classic.PostToolUse": { readonly input: PostToolUseInput; readonly result: JsonObject };
+	readonly "classic.PostToolUse": {
+		readonly input: PostToolUseHookInput;
+		readonly result: JsonObject;
+	};
 	readonly "classic.PostToolBatch": {
-		readonly input: PostToolBatchInput;
+		readonly input: PostToolBatchHookInput;
 		readonly result: JsonObject;
 	};
 	readonly "classic.PostToolUseFailure": {
-		readonly input: PostToolUseInput;
+		readonly input: PostToolUseFailureHookInput;
 		readonly result: JsonObject;
 	};
 	readonly "prompt.submit": {
@@ -206,11 +216,49 @@ export interface Matcher {
 	readonly tool: string | RegExp;
 }
 
+/** What an event's hooks answer. */
+export type EventResult<Event extends keyof Events> = Events[Event]["result"];
+
+/** Why a hook failed, as its `.catch` handler reads it on `next.error`. */
+export interface HookFailure {
+	readonly kind: "throw" | "timeout";
+	/** What was thrown, or for a timeout what the last `next()` rejected with; absent for a timeout with nothing rejected. */
+	readonly message?: string;
+	/** The grace the handler runs under, in milliseconds; past it, the hook is absent as if it had no handler. */
+	readonly budget: number;
+}
+
+/**
+ * What `next` carries into a `.catch` handler and nowhere else: why the hook failed, and whether it had
+ * called `next` before it did. There `next` is replay-safe: when `called`, `next(e)` resolves to what the
+ * hook's last call settled to, nothing beneath running again; when not, it runs the hooks beneath once.
+ */
+export interface Caught {
+	readonly error: HookFailure;
+	/** True when the failed hook had called `next()` at least once; the handler runs once that call settled. */
+	readonly called: boolean;
+}
+
+/**
+ * The handler `on(...).catch(handler)` takes: the hook's `($, e, next)`, run afresh when it throws or
+ * overruns its budget. Its answer is the hook's result, `undefined` the hook absent.
+ */
+export type CatchHandler<Event extends keyof Events> = (
+	$: EngineInterface,
+	e: Events[Event]["input"],
+	next: Next<Event> & Caught,
+) => Promise<Events[Event]["result"] | undefined>;
+
+export interface Registration<Event extends keyof Events> {
+	/**
+	 * Sets the handler run when the hook throws or overruns its budget. Without one, a hook that fails is
+	 * skipped: the hooks beneath run in its place, or its last `next` result stands.
+	 */
+	readonly catch: (handler: CatchHandler<Event>) => void;
+}
+
 /** Registers a hook on an event, for the calls a matcher names, or every one. */
 export type On = <Event extends keyof Events>(
 	event: Event,
 	...registered: readonly [hook: Hook<Event>] | readonly [matcher: Matcher, hook: Hook<Event>]
-) => {
-	/** Answers for the hook where it fails. */
-	readonly catch: (handler: Hook<Event>) => void;
-};
+) => Registration<Event>;

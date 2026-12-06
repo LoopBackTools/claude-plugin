@@ -29,5 +29,7 @@
 
 		"noEmit": true
 	},
-	"include": ["plugin/hooks", "test", "scripts", "vitest.config.ts"]
+	"include": ["plugin/hooks", "test", "scripts", "vitest.config.ts"],
+	// The web APIs of the mod's own world, which Node declares otherwise (tsconfig.hooks.json).
+	"exclude": ["test/claude-code-globals.d.ts"]
 }

@@ -7,12 +7,9 @@ import { AGENT_OPERATIONS, ASKING_OPERATIONS } from "@loopbacktools/server/edge"
 import type {
 	EngineInterface,
 	Events,
-	Hook,
 	Line,
-	Matcher,
 	McpConnectResult,
 	McpToolResult,
-	On,
 	PromptSubmitResult,
 	ToolCallInput,
 	ToolCallResult,
@@ -20,10 +17,12 @@ import type {
 	ToolJudgeResult,
 	TurnCompleteInput,
 } from "claude-code";
-import { Exit, Predicate, Schema } from "effect";
+import { Exit, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { JsonObject } from "../plugin/hooks/json.ts";
 import { register } from "../plugin/hooks/register.ts";
+import { claudeCode } from "./engine.ts";
+import type { Failing } from "./engine.ts";
 
 /**
  * The mod, run as Claude Code runs it: its hooks registered on the events they name, each event passed
@@ -147,15 +146,9 @@ interface Answers {
 	readonly root?: () => Promise<string>;
 	/** The directory the session runs in. */
 	readonly cwd?: () => Promise<string>;
+	/** How the mod's hooks fail, on the events named, or on every one. */
+	readonly failing?: { readonly how: Failing; readonly at?: ReadonlyArray<keyof Events> };
 }
-
-/** The hooks registered on each event, in the order they run. */
-type Hooks = {
-	readonly [Event in keyof Events]: Array<{
-		readonly matcher: Matcher | undefined;
-		readonly hook: Hook<Event>;
-	}>;
-};
 
 /** A tool call, with what AskUserQuestion's and ExitPlanMode's carry. */
 interface Call extends ToolCallInput {
@@ -165,11 +158,6 @@ interface Call extends ToolCallInput {
 
 /** What Claude Code's own behaviour comes back with, where nothing reads it. */
 const CORE: Line = { text: "core" };
-
-/** Whether a hook with `matcher` runs for a call of `tool`. */
-const runs = (matcher: Matcher | undefined, tool: string) =>
-	matcher === undefined ||
-	(Predicate.isString(matcher.tool) ? matcher.tool === tool : matcher.tool.test(tool));
 
 /**
  * The mod, loaded into a session of its own over a Loopback that gives `answers`, with the person's
@@ -240,63 +228,26 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 		ui: { log: (text) => void printed.push(text) },
 	};
 
-	const hooks: Hooks = {
-		"classic.PermissionRequest": [],
-		"classic.PostToolBatch": [],
-		"classic.PostToolUse": [],
-		"classic.PostToolUseFailure": [],
-		"prompt.submit": [],
-		"session.end": [],
-		"session.state": [],
-		"tool.call": [],
-		"tool.check": [],
-		"tool.judge": [],
-		"turn.complete": [],
-	};
+	const claude = claudeCode((event) =>
+		answers.failing?.at === undefined || answers.failing.at.includes(event)
+			? answers.failing?.how
+			: undefined,
+	);
 
-	const on: On = (event, ...registered) => {
-		const [matcher, hook] =
-			registered.length === 1 ? [undefined, registered[0]] : [registered[0], registered[1]];
-
-		const at = hooks[event].push({ matcher, hook }) - 1;
-
-		return {
-			// As Claude Code does: a hook that fails is answered for by its handler.
-			catch: (handler) => {
-				hooks[event][at] = {
-					matcher,
-					hook: (engine, e, next) => hook(engine, e, next).catch(() => handler(engine, e, next)),
-				};
-			},
-		};
-	};
-
-	register(on, switches);
+	register(claude.on, switches);
 
 	/** Passes an event through the mod's hooks on it, to `core`, Claude Code's own behaviour. */
-	const fire = async <Event extends keyof Events>(
+	const fire = <Event extends keyof Events>(
 		event: Event,
 		e: Events[Event]["input"],
 		core: () => Promise<Events[Event]["result"]>,
 		tool = "",
-	) => {
-		const matching = hooks[event].filter(({ matcher }) => runs(matcher, tool));
-
-		const from = (at: number): Promise<Events[Event]["result"]> =>
-			matching[at]?.hook(
-				$,
-				e,
-				Object.assign(() => from(at + 1), { origin: { plugin: "engine" } }),
-			) ?? core();
-
-		return await from(0);
-	};
+	) => claude.fire($, event, e, core, tool);
 
 	return {
-		/** Each hook registered: its event, and the tools it is for. */
-		events: Object.entries(hooks).flatMap(([event, each]) =>
-			each.map(({ matcher }) => [event, String(matcher?.tool)] as const),
-		),
+		/** Each hook registered: its event, the tools it is for, and whether it carries a `.catch`. */
+		registered: claude.registered(),
+		fire,
 		calls,
 		connects,
 		printed,
@@ -753,8 +704,8 @@ describe("a tool of Loopback's, or any other", () => {
 	it("runs with no hook of the mod's on its call, but the two dialogs of Claude Code's own", () => {
 		expect(
 			load()
-				.events.filter(([event]) => event === "tool.call")
-				.map(([, tool]) => tool),
+				.registered.filter(({ event }) => event === "tool.call")
+				.map(({ tool }) => tool),
 		).toEqual(["AskUserQuestion", "ExitPlanMode"]);
 	});
 });
@@ -1468,5 +1419,138 @@ describe("when Loopback hangs", () => {
 		late(answer(JSON.stringify(refusal("plan.paused", "Paused.")), true));
 		await settled();
 		expect(mod.printed).toEqual([LINE]);
+	});
+});
+
+/** The events at which `claude plugin validate` calls a hook gating: its answer could refuse what was asked. */
+const GATING: ReadonlySet<string> = new Set([
+	"classic.PermissionRequest",
+	"classic.PostToolBatch",
+	"classic.PostToolUse",
+	"classic.PostToolUseFailure",
+	"prompt.submit",
+	"tool.call",
+	"tool.check",
+	"tool.judge",
+]);
+
+/** What the person is told once in the session where a hook of the plugin's fails, and why. */
+const FAILED = (why: string) =>
+	`The Loopback plugin failed (${why}), and Claude Code went on without it. If it happens again, update the plugin.`;
+
+/** Claude Code's own answer at an event, counted each time it is given. */
+const own = <Result>(result: Result) => {
+	const given = { times: 0 };
+
+	return {
+		answer: result,
+		given,
+		core: () => {
+			given.times += 1;
+
+			return Promise.resolve(result);
+		},
+	};
+};
+
+describe("a hook of the mod's that fails", () => {
+	it("is answered for by a .catch at every event where its answer could refuse what was asked", () => {
+		const gating = load().registered.filter(({ event }) => GATING.has(event));
+		expect(gating).toHaveLength(11);
+		expect(gating.filter(({ caught }) => !caught)).toEqual([]);
+	});
+
+	it.each([
+		["at its start", "Error: The hook threw."],
+		["once next settles", "it took too long"],
+	] as const)(
+		"leaves Claude Code's own answer standing at each event, given once, failing %s",
+		async (how, why) => {
+			// Loopback can't be reached, so each hook comes as far as Claude Code's own answer.
+			const mod = load({ connect: refused("failed"), failing: { how } });
+
+			const question = own({ result: { answers: { "Which port?": "3000" } } });
+			expect(await mod.toolCall(ASKED, question.core)).toBe(question.answer);
+
+			const plan = own<ToolCallResult>({ result: { plan: "# Plan" } });
+			expect(await mod.toolCall({ tool: "ExitPlanMode" }, plan.core)).toBe(plan.answer);
+
+			const check = own<ToolCheckResult>(ASK);
+			expect(await mod.fire("tool.check", { tool: "Bash", input: {} }, check.core, "Bash")).toBe(
+				check.answer,
+			);
+
+			const asking = own<ToolCheckResult>({ decision: "allow" });
+			const askQuestion = "mcp__plugin_loopback_loopback__ask_question";
+			expect(
+				await mod.fire("tool.check", { tool: askQuestion, input: {} }, asking.core, askQuestion),
+			).toBe(asking.answer);
+
+			// The classifier's block stands, put to nobody.
+			const judged = own(BLOCKED);
+			expect(
+				await mod.fire(
+					"tool.judge",
+					{ tool: "Bash", input: { command: "rm -rf build" }, tool_use_id: "toolu_1" },
+					judged.core,
+					"Bash",
+				),
+			).toBe(BLOCKED);
+
+			const entered = own<PromptSubmitResult>({ text: "Go on." });
+			expect(
+				await mod.fire(
+					"prompt.submit",
+					{ text: "Go on.", origin: { kind: "composer" } },
+					entered.core,
+				),
+			).toBe(entered.answer);
+
+			const call = { tool_name: "Bash", tool_input: { command: "ls" } };
+			const ran = own({});
+			expect(await mod.fire("classic.PostToolUse", call, ran.core)).toBe(ran.answer);
+			const failed = own({});
+			expect(await mod.fire("classic.PostToolUseFailure", call, failed.core)).toBe(failed.answer);
+			const batch = own({});
+			expect(await mod.fire("classic.PostToolBatch", {}, batch.core)).toBe(batch.answer);
+
+			expect(
+				[question, plan, check, asking, judged, entered, ran, failed, batch].map(
+					({ given }) => given.times,
+				),
+			).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
+
+			expect(mod.printed.filter((line) => line.startsWith("The Loopback plugin failed"))).toEqual([
+				FAILED(why),
+			]);
+		},
+	);
+
+	it("leaves a permission prompt to the terminal, Loopback never asked", async () => {
+		const mod = load({ failing: { how: "at its start", at: ["classic.PermissionRequest"] } });
+		const prompt = own({});
+
+		expect(
+			await mod.fire(
+				"classic.PermissionRequest",
+				{ tool_name: "Bash", tool_input: { command: "ls" }, session_id: SESSION, cwd: checkout },
+				prompt.core,
+			),
+		).toBe(prompt.answer);
+
+		expect(prompt.given.times).toBe(1);
+		expect(mod.calls).toEqual([]);
+	});
+
+	it("leaves Claude Code's own question with the dialog, so the turn's end isn't sent back", async () => {
+		const mod = load({ failing: { how: "at its start", at: ["tool.call"] } });
+		const { core, shown } = dialog();
+
+		await mod.toolCall(ASKED, core);
+		expect(shown.times).toBe(1);
+
+		await mod.turn(ASKING);
+		expect(mod.submitted).toEqual([]);
+		expect(mod.printed).toEqual([FAILED("Error: The hook threw.")]);
 	});
 });

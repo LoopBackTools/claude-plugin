@@ -1,4 +1,4 @@
-import type { EngineInterface, On, PermissionRequestResult } from "claude-code";
+import type { Caught, EngineInterface, EventResult, HookFailure, On } from "claude-code";
 import { asks } from "./asking.js";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { Json, JsonObject } from "./json.js";
@@ -81,6 +81,19 @@ const NOT_TAKEN: Unable = {
 	line: `Loopback couldn't take the plugin's call. If it goes on, update the Loopback server. ${STAYS}`,
 };
 
+/** What is said where a hook of the plugin's fails, and Claude Code goes on as it does without the plugin. */
+const failedWith = ({ kind, message }: HookFailure): Unable => {
+	const why =
+		kind === "timeout"
+			? "it took too long"
+			: (message?.split("\n")[0]?.slice(0, 120) ?? "an error");
+
+	return {
+		cause: "hook-failed",
+		line: `The Loopback plugin failed (${why}), and Claude Code went on without it. If it happens again, update the plugin.`,
+	};
+};
+
 /** What the agent is told when its question is turned to Loopback. */
 const REDIRECT =
 	"Ask this with Loopback's ask_question instead: it takes the same questions. Name the same project as in your other calls.";
@@ -159,6 +172,24 @@ const say = ($: EngineInterface, { said }: Session, { cause, line }: Unable) => 
 		said.add(cause);
 		$.ui.log(line);
 	}
+};
+
+/**
+ * What a hook that fails comes to, as its `.catch` says. Each of the plugin's hooks at an event whose answer
+ * could refuse what was asked only adds to what Claude Code does, so where one fails Claude Code goes on as
+ * it would without the plugin: what the hook's call of `next` settled to stands, nothing beneath running
+ * again, or, where it made none, what is beneath runs, once. None refuses in its place, and the person is
+ * told once in the session. The guard on the plugin's own tools has a `.catch` of its own.
+ */
+const withoutThePlugin = async <Input, Result>(
+	$: EngineInterface,
+	session: Session,
+	e: Input,
+	next: ((e: Input) => Promise<Result>) & Caught,
+): Promise<Result> => {
+	say($, session, failedWith(next.error));
+
+	return await next(e);
 };
 
 /** Calls one of Loopback's tools, for as long as that takes. It never throws. */
@@ -443,7 +474,11 @@ const doneWithin = async ($: EngineInterface, ms: number, done: Promise<boolean>
 const denies = (decision: JsonObject | undefined) => decision?.["behavior"] === "deny";
 
 /** Whether the hooks beneath leave the person nothing to decide: one decided, or stopped the call or the turn. */
-const isSettled = ({ decision, block, preventContinuation }: PermissionRequestResult) =>
+const isSettled = ({
+	decision,
+	block,
+	preventContinuation,
+}: EventResult<"classic.PermissionRequest">) =>
 	decision !== undefined || block !== undefined || preventContinuation === true;
 
 /** Whether a JSON value is a list. */
@@ -459,10 +494,10 @@ const rulesOf = ({ updatedPermissions }: JsonObject): ReadonlyArray<Json> =>
  * notes from their review and all; and both sides' rules are added. Whatever else a hook said is kept.
  */
 const merged = (
-	result: PermissionRequestResult,
+	result: EventResult<"classic.PermissionRequest">,
 	decision: JsonObject,
 	isPlan: boolean,
-): PermissionRequestResult => {
+): EventResult<"classic.PermissionRequest"> => {
 	const { decision: other } = result;
 
 	if (other === undefined || denies(decision)) {
@@ -534,7 +569,7 @@ export function register(on: On, options: JsonObject = {}) {
 		}
 
 		return verdict;
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// A plan, and any call Claude Code asks permission for, is put to the person and waited on here, beside
 	// the terminal's own prompt, so a dropped connection is made good (waiting.ts). The hooks beneath run as
@@ -584,7 +619,7 @@ export function register(on: On, options: JsonObject = {}) {
 		}
 
 		return merged(result, outcome.decision, e.tool_name === "ExitPlanMode");
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// Claude Code waits on the person over a permission prompt while its dialog is open, and on nothing of the
 	// kind once they have answered every one open: the prompts open as it began waiting were answered then.
@@ -604,19 +639,19 @@ export function register(on: On, options: JsonObject = {}) {
 		endCall(e);
 
 		return await next(e);
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	on("classic.PostToolUseFailure", async (_, e, next) => {
 		endCall(e);
 
 		return await next(e);
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	on("classic.PostToolBatch", async (_, e, next) => {
 		endWaits(e.agent_id ?? "");
 
 		return await next(e);
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// The plugin's own tools, which only it calls. The model's call of one is refused, under whatever name a
 	// server of Loopback's has, so the model can neither put a prompt to the person, nor take an answer meant
@@ -664,7 +699,7 @@ export function register(on: On, options: JsonObject = {}) {
 		}
 
 		return entered;
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// The tools that put a question to the person, the server's ASKING_OPERATIONS, whichever server's
 	// name they come under: the plugin's own, or one the person added themselves. Written here, as Claude
@@ -678,7 +713,7 @@ export function register(on: On, options: JsonObject = {}) {
 
 			return await next(e);
 		},
-	);
+	).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// Turned to Loopback once in an agent's turn: any the agent asks after it, as when ask_question failed,
 	// is the dialog's, whatever its words and whatever Loopback says, so nothing can loop.
@@ -705,13 +740,18 @@ export function register(on: On, options: JsonObject = {}) {
 		session.asked ||= e.agentId === undefined;
 
 		return await next(e);
+	}).catch(async ($, e, next) => {
+		// The dialog has it, so the turn's end isn't sent back.
+		session.asked ||= e.agentId === undefined;
+
+		return await withoutThePlugin($, session, e, next);
 	});
 
 	// A call auto mode's classifier would block is put to the person, as any permission prompt is: its
 	// PermissionRequest hook takes it to Loopback, and the terminal asks too. The classifier's reason is
 	// the dialog's. A verdict it didn't give (`ask`: an outage, a conversation too long) stays Claude
 	// Code's to settle, and where nobody can be asked, the ask is a deny. Another plugin's refusal beneath
-	// this hook stands. Nothing is caught: a hook that fails is skipped, and the classifier's verdict stands.
+	// this hook stands, and so does the classifier's verdict where the hook fails.
 	// tool.judge is 2.1.326's, which plugin.json asks for: a build that doesn't know it refuses the mod.
 	on("tool.judge", async (_, e, next) => {
 		const verdict = await next(e);
@@ -728,7 +768,7 @@ export function register(on: On, options: JsonObject = {}) {
 		return verdict.reason === undefined
 			? { decision: "ask" }
 			: { decision: "ask", reason: verdict.reason };
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	on("tool.call", { tool: "ExitPlanMode" }, async ($, e, next) => {
 		const result = await next(e);
@@ -741,7 +781,7 @@ export function register(on: On, options: JsonObject = {}) {
 		}
 
 		return result;
-	});
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// A turn's end is told before the hook ends, ten seconds at most, so a session with no terminal tells it
 	// before it exits; Claude Code starts the next turn meanwhile, whose prompts wait for it (`endHeard`).

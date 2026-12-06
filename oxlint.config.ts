@@ -25,6 +25,9 @@ export default defineConfig({
 	],
 	rules: {
 		...cloudflare.rules,
+		// A hook's `.catch` is its registration's, not a promise's: its handler takes the engine's `$` first,
+		// as the hook does.
+		"unicorn/catch-error-name": ["error", { ignore: [String.raw`^\$$`] }],
 
 		"oxc/no-accumulating-spread": "error",
 		"anti-slop/no-array-filter-map": "error",

@@ -3,21 +3,19 @@ import {
 	PlanReviewInput,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract/schema";
-import { Exit, Predicate, Schema } from "effect";
+import { Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../plugin/hooks/json.ts";
 import { register } from "../plugin/hooks/register.ts";
 import { endWaits } from "../plugin/hooks/waiting.ts";
+import { claudeCode } from "./engine.ts";
 import type {
 	EngineInterface,
 	Events,
-	Hook,
-	Matcher,
 	McpConnectResult,
 	McpToolResult,
-	On,
-	PermissionRequestInput,
-	PermissionRequestResult,
+	EventResult,
+	PermissionRequestHookInput,
 	TurnCompleteInput,
 } from "./claude-code.d.ts";
 
@@ -49,14 +47,14 @@ const DROPPED = says(
 const later = (retryAfter: number) =>
 	says(JSON.stringify({ v: 1, code: "core.retry_later", message: "Busy.", retryAfter }), true);
 
-const BASH: PermissionRequestInput = {
+const BASH: PermissionRequestHookInput = {
 	tool_name: "Bash",
 	tool_input: { command: "pnpm test", description: "Run the tests" },
 	session_id: "4e67e9aa-2f9c-4756-bf7a-65d45b36923e",
 	cwd: "/work",
 };
 
-const PLAN: PermissionRequestInput = {
+const PLAN: PermissionRequestHookInput = {
 	...BASH,
 	tool_name: "ExitPlanMode",
 	tool_input: { plan: "# Plan", planFilePath: "/plans/a.md" },
@@ -67,14 +65,6 @@ const settled = () =>
 	new Promise<void>((resolve) => {
 		setTimeout(resolve, 60);
 	});
-
-/** The hooks registered on each event, in the order they run. */
-type Hooks = {
-	readonly [Event in keyof Events]: Array<{
-		readonly matcher: Matcher | undefined;
-		readonly hook: Hook<Event>;
-	}>;
-};
 
 /** Where the mod runs, where not at a terminal of the person's own. */
 interface World {
@@ -118,20 +108,6 @@ const load = (
 		readonly by: string;
 		readonly wake: () => void;
 	}> = [];
-
-	const hooks: Hooks = {
-		"classic.PermissionRequest": [],
-		"classic.PostToolBatch": [],
-		"classic.PostToolUse": [],
-		"classic.PostToolUseFailure": [],
-		"prompt.submit": [],
-		"session.end": [],
-		"session.state": [],
-		"tool.call": [],
-		"tool.check": [],
-		"tool.judge": [],
-		"turn.complete": [],
-	};
 
 	const $: EngineInterface = {
 		clock: {
@@ -215,54 +191,24 @@ const load = (
 		ui: { log: (text) => void printed.push(text) },
 	};
 
-	const on: On = (event, ...registered) => {
-		const [matcher, hook] =
-			registered.length === 1 ? [undefined, registered[0]] : [registered[0], registered[1]];
+	const claude = claudeCode();
 
-		const at = hooks[event].push({ matcher, hook }) - 1;
-
-		return {
-			// As Claude Code does: a hook that fails is answered for by its handler.
-			catch: (handler) => {
-				hooks[event][at] = {
-					matcher,
-					hook: (engine, e, next) => hook(engine, e, next).catch(() => handler(engine, e, next)),
-				};
-			},
-		};
-	};
-
-	register(on, {});
+	register(claude.on, {});
 
 	/** Passes `e`, raised by `plugin`, through the hooks on `event` for `tool`, to `core`. */
-	const fire = async <Event extends keyof Events>(
+	const fire = <Event extends keyof Events>(
 		event: Event,
 		e: Events[Event]["input"],
 		core: () => Promise<Events[Event]["result"]>,
 		tool = "",
 		plugin = "engine",
-	) => {
-		const matching = hooks[event].filter(
-			({ matcher }) =>
-				matcher === undefined ||
-				(Predicate.isString(matcher.tool) ? matcher.tool === tool : matcher.tool.test(tool)),
-		);
-
-		const from = (at: number): Promise<Events[Event]["result"]> =>
-			matching[at]?.hook(
-				$,
-				e,
-				Object.assign(() => from(at + 1), { origin: { plugin } }),
-			) ?? core();
-
-		return await from(0);
-	};
+	) => claude.fire($, event, e, core, tool, plugin);
 
 	let beneath = 0;
 	let hookAsked = 0;
 
 	/** The settings hook's own call for `e`, as hooks.json fills it in: asked unless the mod's check refuses it. */
-	const settingsHook = async (e: PermissionRequestInput) => {
+	const settingsHook = async (e: PermissionRequestHookInput) => {
 		const plan = e.tool_name === "ExitPlanMode";
 		const from = { v: 1, session: e.session_id, agent: e.agent_id ?? "", cwd: e.cwd };
 
@@ -303,8 +249,10 @@ const load = (
 		hookAsked: () => hookAsked,
 		/** Claude Code about to ask the person, the other hooks beneath giving `core`. */
 		ask: (
-			e: PermissionRequestInput = BASH,
-			core: PermissionRequestResult | Promise<PermissionRequestResult> = {},
+			e: PermissionRequestHookInput = BASH,
+			core:
+				| EventResult<"classic.PermissionRequest">
+				| Promise<EventResult<"classic.PermissionRequest">> = {},
 		) =>
 			fire("classic.PermissionRequest", e, async () => {
 				beneath += 1;
@@ -332,9 +280,9 @@ const load = (
 			);
 		},
 		ended: () => fire("session.end", { reason: "clear" }, () => Promise.resolve({})),
-		ran: (e: PermissionRequestInput = BASH) =>
+		ran: (e: PermissionRequestHookInput = BASH) =>
 			fire("classic.PostToolUse", e, () => Promise.resolve({})),
-		failed: (e: PermissionRequestInput = BASH) =>
+		failed: (e: PermissionRequestHookInput = BASH) =>
 			fire("classic.PostToolUseFailure", e, () => Promise.resolve({})),
 		turn: (agentId?: string) => {
 			const turn: TurnCompleteInput = { answer: "Done.", reason: "answer" };
@@ -709,7 +657,7 @@ describe("the hooks beneath the mod's", () => {
 		expect(await first.ask(BASH, { decision: DENY })).toEqual({ decision: DENY });
 
 		// One still deciding when the person's Allow comes is waited for, and its refusal stands.
-		const slow = Promise.withResolvers<PermissionRequestResult>();
+		const slow = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
 		const second = load([() => Promise.resolve(decided(ALLOW))]);
 		const asked = second.ask(BASH, slow.promise);
 		await settled();
@@ -814,7 +762,7 @@ describe("the hooks beneath the mod's", () => {
 	});
 
 	it("leave the asking to a settings hook whose call comes after the mod has stood down", async () => {
-		const answered = Promise.withResolvers<PermissionRequestResult>();
+		const answered = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
 		const mod = load([never], undefined, undefined, { hold: "unheld" });
 		const asked = mod.ask(BASH, answered.promise);
 		await settled();
@@ -901,7 +849,7 @@ describe("the hooks beneath the mod's", () => {
 			},
 		],
 	])("merge with the person's answer: %s", async (_, theirs, other, merged) => {
-		const slow = Promise.withResolvers<PermissionRequestResult>();
+		const slow = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
 		const mod = load([() => Promise.resolve(decided(theirs))]);
 		const asked = mod.ask(BASH, slow.promise);
 		await settled();
@@ -919,7 +867,7 @@ describe("the hooks beneath the mod's", () => {
 			},
 		};
 
-		const slow = Promise.withResolvers<PermissionRequestResult>();
+		const slow = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
 		const mod = load([() => Promise.resolve(decided(theirs))]);
 		const asked = mod.ask(PLAN, slow.promise);
 		await settled();
@@ -1285,7 +1233,7 @@ const UNREAD = says(
 );
 
 /** A call of another command than BASH's, as another prompt's. */
-const BUILD: PermissionRequestInput = { ...BASH, tool_input: { command: "pnpm build" } };
+const BUILD: PermissionRequestHookInput = { ...BASH, tool_input: { command: "pnpm build" } };
 
 /** Whether `promise` has settled yet, once everything started has got as far as it can. */
 const hasSettled = async (promise: Promise<unknown>) => {
