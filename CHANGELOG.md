@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **minimatch 11.0.10**, under the lint tools, for GHSA-3924-r96c-gp9w.
+
 ## 0.10.0 (2026-12-03)
 
 The Claude Code plugin is 0.10.0. A permission prompt you answer in the terminal closes in your inbox at once.
