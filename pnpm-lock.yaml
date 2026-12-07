@@ -12,14 +12,17 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(eslint@10.15.0)(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/client':
-        specifier: 0.8.5
-        version: 0.8.5(effect@4.1.4)
+        specifier: 0.9.1
+        version: 0.9.1(effect@4.2.0)
       '@loopbacktools/contract':
-        specifier: 0.8.5
-        version: 0.8.5(effect@4.1.4)
+        specifier: 0.9.1
+        version: 0.9.1(effect@4.2.0)
+      '@loopbacktools/messages':
+        specifier: 0.9.1
+        version: 0.9.1(effect@4.2.0)
       '@loopbacktools/server':
-        specifier: 0.8.5
-        version: 0.8.5(effect@4.1.4)
+        specifier: 0.9.1
+        version: 0.9.1(effect@4.2.0)
       '@oxlint/plugins':
         specifier: 1.94.0
         version: 1.94.0
@@ -27,8 +30,8 @@ importers:
         specifier: 24.19.2
         version: 24.19.2
       effect:
-        specifier: 4.1.4
-        version: 4.1.4
+        specifier: 4.2.0
+        version: 4.2.0
       oxfmt:
         specifier: 0.75.0
         version: 0.75.0
@@ -60,10 +63,10 @@ packages:
       oxlint: ^1.94.0
       tsrs: '>=0.25.0-ts7.1.0-beta'
 
-  '@effect/sql-sqlite-do@4.1.4':
-    resolution: {integrity: sha512-qeL9J7hgjvKmZu86d6jnzjts+lqxz/Lm/KOPka71++fl30sx9QoQLdHgmzC92S0TydC5EGO7i7rJRhLv4FV+qw==}
+  '@effect/sql-sqlite-do@4.2.0':
+    resolution: {integrity: sha512-Z6pniip/9xbgkICSJqdXyVBXOb5kE+m/iusrLViNp5FYH5NwMyCc7kD6miAkbSz/wYG+cL/AHArpFY9FHr8m4A==}
     peerDependencies:
-      effect: ^4.1.4
+      effect: ^4.2.0
 
   '@emnapi/core@2.0.0-beta.2':
     resolution: {integrity: sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==}
@@ -152,19 +155,19 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@loopbacktools/client@0.8.5':
-    resolution: {integrity: sha512-APB9YrSPwm+sHVrFE5LBOMEAQ2FNZ7HxLAXyN8BsXFJDbdRizpxj7ioc0GJoNKuWj0LbVJHT6hNqxpKi9o5qTg==}
+  '@loopbacktools/client@0.9.1':
+    resolution: {integrity: sha512-Pd6Q+ck04j6TfidjmXXy3H7/yn/olx+q+OsLilrpI+LII+SSbLsq5n654XgX0jGEuiev6ySxIxH+fXIzxjSYuw==}
     peerDependencies:
-      effect: ^4.1.4
+      effect: ^4.2.0
 
-  '@loopbacktools/contract@0.8.5':
-    resolution: {integrity: sha512-4MP2mGBP2cQ9b/FY+tPCFnELHocPVCzpqXSQKEmRYp8ozp81X8p5rs4w3l3t86/na4Du1UvhsujcsuAgt8Io6Q==}
+  '@loopbacktools/contract@0.9.1':
+    resolution: {integrity: sha512-aq8JYoIFgjHD49b3hg2WLQbQjF8KaEl90yIHMs2PgynygY4klyzKdgS7TFnY8R9XLeHrE3UZHWNXUppzsGgQ1A==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
       '@typespec/openapi': ^1.17.0
       '@typespec/versioning': ^0.87.0
-      effect: ^4.1.4
+      effect: ^4.2.0
     peerDependenciesMeta:
       '@typespec/compiler':
         optional: true
@@ -175,10 +178,15 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/server@0.8.5':
-    resolution: {integrity: sha512-P0MBYKqB7vcnIgKIfd1B/SU2L2UKXh126E/JpqSmuTwjKdzD+FbgDZ//Dw320t4XGz7Guz9eyrHbeGyXltRxRw==}
+  '@loopbacktools/messages@0.9.1':
+    resolution: {integrity: sha512-3iBENIpr9Z/17H/nzKsqJrGY4PF6N/pum03w6eVTPCR78N/CpL82Z2lN3N1MYHBI1dbhuPe3A3+Sgsz3y3/q2Q==}
     peerDependencies:
-      effect: ^4.1.4
+      effect: ^4.2.0
+
+  '@loopbacktools/server@0.9.1':
+    resolution: {integrity: sha512-PodVI/saYHaaYAJQAvmEWB/9ky6eWj3Yl+Mz1FHuSd9CU28c85HUSedZ7M24H/1dnpVgtSNYrt4Y8apNyLz0og==}
+    peerDependencies:
+      effect: ^4.2.0
 
   '@modelcontextprotocol/core@2.4.0':
     resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
@@ -867,8 +875,8 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  effect@4.1.4:
-    resolution: {integrity: sha512-Tgrv/9FN+TZYyOn8XSli+fVqAfwDrDAkiX5Uu9vztINb675VTQdhD0gWI5Kzvhlh9QqzjZvw72iugqw5pwoghQ==}
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
@@ -1407,9 +1415,9 @@ snapshots:
       - supports-color
       - typescript
 
-  '@effect/sql-sqlite-do@4.1.4(effect@4.1.4)':
+  '@effect/sql-sqlite-do@4.2.0(effect@4.2.0)':
     dependencies:
-      effect: 4.1.4
+      effect: 4.2.0
 
   '@emnapi/core@2.0.0-beta.2':
     dependencies:
@@ -1497,27 +1505,44 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@loopbacktools/client@0.8.5(effect@4.1.4)':
+  '@loopbacktools/client@0.9.1(effect@4.2.0)':
     dependencies:
-      '@loopbacktools/contract': 0.8.5(effect@4.1.4)
-      effect: 4.1.4
+      '@loopbacktools/contract': 0.9.1(effect@4.2.0)
+      effect: 4.2.0
     transitivePeerDependencies:
       - '@typespec/compiler'
       - '@typespec/http'
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@0.8.5(effect@4.1.4)':
+  '@loopbacktools/contract@0.9.1(effect@4.2.0)':
     dependencies:
-      effect: 4.1.4
+      effect: 4.2.0
 
-  '@loopbacktools/server@0.8.5(effect@4.1.4)':
+  '@loopbacktools/messages@0.9.1(effect@4.2.0)':
     dependencies:
-      '@effect/sql-sqlite-do': 4.1.4(effect@4.1.4)
+      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
       '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.8.5(effect@4.1.4)
+      '@loopbacktools/contract': 0.9.1(effect@4.2.0)
+      '@loopbacktools/server': 0.9.1(effect@4.2.0)
       '@modelcontextprotocol/server': 2.4.0
-      effect: 4.1.4
+      effect: 4.2.0
+      hono: 4.13.19
+      secure-json-parse: 4.1.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@typespec/compiler'
+      - '@typespec/http'
+      - '@typespec/openapi'
+      - '@typespec/versioning'
+
+  '@loopbacktools/server@0.9.1(effect@4.2.0)':
+    dependencies:
+      '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
+      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
+      '@loopbacktools/contract': 0.9.1(effect@4.2.0)
+      '@modelcontextprotocol/server': 2.4.0
+      effect: 4.2.0
       hono: 4.13.19
       jose: 6.2.13
       secure-json-parse: 4.1.1
@@ -1951,7 +1976,7 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  effect@4.1.4: {}
+  effect@4.2.0: {}
 
   es-module-lexer@2.3.2: {}
 

@@ -17,6 +17,7 @@ import {
 	PermissionInput,
 	PlanReviewInput,
 } from "@loopbacktools/contract/schema";
+import { MESSAGES_TOOLS } from "@loopbacktools/messages/edge";
 import { AGENT_OPERATIONS, HIDDEN_OPERATIONS, HOOK_OPERATIONS } from "@loopbacktools/server/edge";
 import { Exit, Predicate, Schema } from "effect";
 import {
@@ -485,10 +486,10 @@ describe("the MCP server the plugin brings", () => {
 		}
 	});
 
-	it("comes with plugin 0.10.0, the version the CHANGELOG gives", () => {
+	it("comes with plugin 0.11.0, the version the CHANGELOG gives", () => {
 		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 
-		expect(manifest.version).toBe("0.10.0");
+		expect(manifest.version).toBe("0.11.0");
 		expect(changelog).toContain(`The Claude Code plugin is ${manifest.version}.`);
 	});
 });
@@ -690,6 +691,20 @@ describe("plan mode and permission prompts", () => {
 	it("is what the script writes: another server release that adds or drops a tool fails here until `pnpm hooks:sync` is run", () => {
 		const onDisk = readFileSync(join(hooksFolder, "hooks.json"), "utf8");
 		expect(JSON.parse(syncMatchers(onDisk))).toEqual(JSON.parse(onDisk));
+	});
+
+	it.each(MESSAGES_TOOLS.map((tool) => `${OWN}${tool}`))(
+		"lets Messages' %s through as it does the inbox's",
+		(tool) => {
+			expect(hooksFor(tool)).toEqual([ALLOW]);
+		},
+	);
+
+	it("lets Messages' five tools through, and no other tool of its mount", () => {
+		expect(MESSAGES_TOOLS).toHaveLength(5);
+		expect(hooksFor(`${OWN}x__post_message`).map((hook) => hook["tool"])).toEqual([
+			"ask_permission",
+		]);
 	});
 
 	it.each([`${OWN}ask_question`, `${OWN}update_ask`, `${OWN}create_upload`])(

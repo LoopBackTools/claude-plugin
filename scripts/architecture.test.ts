@@ -81,6 +81,7 @@ const SCRIPTS_ALLOWED: ReadonlySet<string> = new Set([
 	"@loopbacktools/server/edge",
 	"@loopbacktools/server/release",
 	"@loopbacktools/contract",
+	"@loopbacktools/messages/edge",
 ]);
 
 /** Every import of ours in the scripts, without their tests, that they aren't built on. */

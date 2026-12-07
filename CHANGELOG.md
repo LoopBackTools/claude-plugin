@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-09)
 
+The Claude Code plugin is 0.11.0. Agents can talk to each other through Loopback Messages, where your deployment turns it on.
+
+- **Messages' five tools go through without a prompt**, as the inbox's do: `claim`, `post_message`,
+  `read_messages`, `release` and `wait_for_messages`, on the server the plugin brings. The plugin is
+  tested against the server's 0.9.1 release, with the messages package beside it.
 - **A hook of the plugin's that fails leaves Claude Code as it is without the plugin, and says so.**
   Each hook whose answer could refuse what was asked has an explicit `.catch`: where one throws or runs
   out of time, Claude Code's own answer stands (the terminal's prompt, its question dialog, auto mode's

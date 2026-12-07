@@ -1,7 +1,8 @@
 /**
  * What hooks.json says of Loopback's server and its tools, generated: the server every `mcp_tool` hook
  * calls, which is the one the plugin brings, and the matchers that name its tools, from the server the
- * plugin is tested against: its agent operations, less the plugin's own (`HOOK_OPERATIONS`).
+ * plugin is tested against: its agent operations, less the plugin's own (`HOOK_OPERATIONS`), and the
+ * tools of the Messages mount it serves beside them (`MESSAGES_TOOLS`).
  * allow-loopback.sh allows them before Claude Code's own check and on the prompt it still shows, from
  * the one list, and ask_permission asks for every other tool. Run after moving to another server release:
  *
@@ -11,6 +12,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MESSAGES_TOOLS } from "@loopbacktools/messages/edge";
 import { AGENT_OPERATIONS, HOOK_OPERATIONS } from "@loopbacktools/server/edge";
 
 interface Entry {
@@ -36,16 +38,22 @@ interface Config {
 export const agentTools = (): ReadonlyArray<string> =>
 	Object.keys(AGENT_OPERATIONS).filter((tool) => !HOOK_OPERATIONS.some((own) => own === tool));
 
+/**
+ * The tools hooks.json allows at once: the inbox's agent tools and the five Messages mounts on the
+ * same server, from the messages package of the server line the plugin is tested against.
+ */
+export const allowedTools = (): ReadonlyArray<string> => [...agentTools(), ...MESSAGES_TOOLS];
+
 /** The tools' full names, as Claude Code names the plugin's own server's tools, anchored at the end. */
-const own = () => `${TOOL_PREFIX}(${agentTools().join("|")})$`;
+const own = () => `${TOOL_PREFIX}(${allowedTools().join("|")})$`;
 
 /**
- * Matches exactly Loopback's agent tools on the plugin's own server: a server named `loopback__x`,
+ * Matches exactly Loopback's agent tools and Messages' on the plugin's own server: a server named `loopback__x`,
  * and one the person added as `loopback` themselves, are not it.
  */
 export const allowMatcher = () => `^${own()}`;
 
-/** Matches every tool but the two with a hook of their own and Loopback's agent tools. */
+/** Matches every tool but the two with a hook of their own and the tools allowed at once. */
 export const askMatcher = () => `^(?!(ExitPlanMode|AskUserQuestion)$|${own()})`;
 
 /** Whether an entry runs allow-loopback.sh, which allows Loopback's agent tools. */

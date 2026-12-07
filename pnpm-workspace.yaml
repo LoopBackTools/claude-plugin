@@ -10,9 +10,12 @@ minimumReleaseAge: 20160
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here.
 minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/contract@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/server@0.8.5" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@loopbacktools/client@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   # Let in for its fix of a low advisory (GHSA-3924-r96c-gp9w), under the lint tools.
   - "minimatch@11.0.10" # published 2026-11-30, two weeks old on 2026-12-14
