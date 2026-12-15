@@ -139,6 +139,11 @@ interface Session {
 	readonly ends: Map<string, { readonly at: number; readonly heard: Promise<boolean> }>;
 	/** Whether Loopback answered the last call that told it what the terminal answered. */
 	reachable: boolean;
+	/**
+	 * Whether Loopback has been told that no earlier turn of the main agent's is running, before the first
+	 * prompt this mod put to it: a process Claude Code killed left its prompts open under the same session.
+	 */
+	opened: boolean;
 	/** Whether Loopback closes one prompt's ask as the terminal answers it: a server before it refuses that. */
 	closesPrompts: boolean;
 }
@@ -266,13 +271,18 @@ const tell = async (
 	$: EngineInterface,
 	session: Session,
 	answered: JsonObject,
+	quiet = false,
 ): Promise<boolean> => {
 	const answer = await within($, CALL_MS, terminalAnswered($, answered));
 	const unable = "unable" in answer ? answer.unable : refusalIn(answer.text);
-	session.reachable = reached(answer);
 
-	if (unable !== undefined) {
-		say($, session, unable);
+	// A call the person never asked for says nothing, and leaves what the asks know of Loopback to them.
+	if (!quiet) {
+		session.reachable = reached(answer);
+
+		if (unable !== undefined) {
+			say($, session, unable);
+		}
 	}
 
 	return unable === undefined && "own" in answer && answer.own;
@@ -282,8 +292,14 @@ const tell = async (
  * Tells Loopback the turn of `agent`, empty for the main agent, ended, keeping when and Loopback hearing
  * it for the agent's next prompt. Whether Loopback takes new asks, by the plugin's own server.
  */
-const endTurn = ($: EngineInterface, session: Session, agent: string, answered: JsonObject) => {
-	const heard = tell($, session, answered);
+const endTurn = (
+	$: EngineInterface,
+	session: Session,
+	agent: string,
+	answered: JsonObject,
+	quiet = false,
+) => {
+	const heard = tell($, session, answered, quiet);
 	session.ends.set(agent, { at: Date.now(), heard });
 
 	return heard;
@@ -304,6 +320,20 @@ const sendBack = ($: EngineInterface, session: Session) => {
 			session.sentBack = false;
 		},
 	);
+};
+
+/**
+ * Before the first prompt of the main agent's that this mod puts to Loopback, tells it no earlier turn of
+ * the session is running: the same call as a turn's end, which closes the session's open prompts, so one a
+ * killed process left, in a session Claude Code resumed under the same id, closes before the new one opens.
+ * It names the session and no more, so another session's prompts are never in it, and a subagent's are
+ * not, as they are asked for by their own agent.
+ */
+const opening = ($: EngineInterface, session: Session, agent: string): void => {
+	if (agent === "" && !session.opened) {
+		session.opened = true;
+		void endTurn($, session, "", { event: "turn" }, true);
+	}
 };
 
 /**
@@ -540,6 +570,7 @@ export function register(on: On, options: JsonObject = {}) {
 		ends: new Map(),
 		reachable: true,
 		closesPrompts: true,
+		opened: false,
 	};
 
 	on("session.end", async (_, e, next) => {
@@ -553,6 +584,7 @@ export function register(on: On, options: JsonObject = {}) {
 		session.ends.clear();
 		session.reachable = true;
 		session.closesPrompts = true;
+		session.opened = false;
 
 		return await next(e);
 	});
@@ -584,7 +616,13 @@ export function register(on: On, options: JsonObject = {}) {
 
 		const agent = e.agent_id ?? "";
 		const wait = beginWait(e);
-		const asked = decisionOn($, SERVER, e, wait, async () => await endHeard($, session, agent));
+
+		const asked = decisionOn($, SERVER, e, wait, async () => {
+			opening($, session, agent);
+
+			return await endHeard($, session, agent);
+		});
+
 		const beneath = next(e);
 
 		// A hook beneath that decides first, or stops the turn, leaves the person nothing to, so the wait is ended
@@ -682,7 +720,9 @@ export function register(on: On, options: JsonObject = {}) {
 			}
 
 			// It asks in the mod's place, once Loopback has heard the end of its agent's last turn.
-			await endHeard($, session, textOf(input["agent"]) ?? "");
+			const agent = textOf(input["agent"]) ?? "";
+			opening($, session, agent);
+			await endHeard($, session, agent);
 
 			return await next(e);
 		},

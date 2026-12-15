@@ -371,7 +371,8 @@ describe("the mod's wait on a permission prompt", () => {
 			expect(await mod.ask()).toEqual({});
 			expect(await mod.ask()).toEqual({});
 			expect(mod.calls).toHaveLength(2);
-			expect(mod.sleeps.filter(({ seconds }) => seconds < 60)).toEqual([]);
+			// The opening call's own waits are no pause of the wait on the person.
+			expect(mod.sleeps.filter(({ by, seconds }) => by === "sleep" && seconds < 60)).toEqual([]);
 			expect(mod.beneath()).toBe(2);
 			expect(mod.printed).toHaveLength(1);
 		},
@@ -472,8 +473,9 @@ describe("the mod's wait on a permission prompt", () => {
 			() => {
 				looked += 1;
 
+				// The first is the call that opens the session's prompts, the second the prompt's own.
 				return Promise.resolve(
-					looked === 1 ? CONNECTED : { isConnected: false, reason: "failed", message: "" },
+					looked <= 2 ? CONNECTED : { isConnected: false, reason: "failed", message: "" },
 				);
 			},
 		);
@@ -570,7 +572,10 @@ describe("the mod's wait on a permission prompt", () => {
 	it("leaves it to the terminal, and never to the settings hook, once it can pause no more", async () => {
 		const mod = load([() => Promise.resolve(DROPPED)], undefined, []);
 		const asked = mod.ask();
-		const pauses = () => mod.sleeps.filter(({ seconds }) => seconds < 60);
+
+		// The opening call's own waits (three seconds, and ten) are no pause of the wait on the person.
+		const pauses = () =>
+			mod.sleeps.filter(({ seconds }) => seconds < 7 && Math.ceil(seconds) !== 3);
 
 		for (let turn = 0; turn < 12; turn += 1) {
 			// oxlint-disable-next-line no-await-in-loop -- each pause starts once the one before it ends.
@@ -1466,5 +1471,42 @@ describe("a prompt in the turn after one that ended", () => {
 		await late;
 		expect(mod.hookAsked()).toBe(before + 1);
 		expect(mod.calls).toEqual([]);
+	});
+});
+
+describe("the first prompt of a mod's life", () => {
+	it("tells Loopback first that no earlier turn of the session is running, as a killed process left its prompts open", async () => {
+		const mod = load([never]);
+		void mod.ask();
+		await settled();
+		expect(mod.told("turn")).toEqual([{ v: 1, event: "turn", session: BASH.session_id }]);
+		expect(mod.calls).toHaveLength(1);
+	});
+
+	it("tells it once, as the next prompt's end is told by its turn's", async () => {
+		const mod = load([never]);
+		void mod.ask();
+		await settled();
+		void mod.ask();
+		await settled();
+		expect(mod.told("turn")).toHaveLength(1);
+	});
+
+	it("tells it for the main agent's scope alone: a subagent's first prompt tells nothing, and can't close another agent's", async () => {
+		const mod = load([never]);
+		void mod.ask({ ...BASH, agent_id: "a1" });
+		await settled();
+		expect(mod.told("turn")).toEqual([]);
+		expect(mod.told("subagent_turn")).toEqual([]);
+	});
+
+	it("tells it again in the next session", async () => {
+		const mod = load([never]);
+		void mod.ask();
+		await settled();
+		await mod.ended();
+		void mod.ask();
+		await settled();
+		expect(mod.told("turn")).toHaveLength(2);
 	});
 });

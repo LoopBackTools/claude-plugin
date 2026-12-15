@@ -133,6 +133,11 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
 For a plan or a permission prompt, Claude Code's own prompt still shows in the terminal while you're
 asked in the inbox, and the first answer wins.
 
+**If Claude Code was killed or restarted** while a prompt waited, the ask stays in your inbox, and an
+answer you give it reaches no one. When the session is resumed, the first prompt the mod puts to Loopback
+is preceded by the call that tells it a turn ended, so that old ask closes before the new one opens. It
+names the session and the main agent alone: another session's prompts, and a subagent's, are untouched.
+
 ## The end of a turn
 
 The mod tells Loopback each turn's end, the main agent's and a subagent's, as its `turn.complete` hook

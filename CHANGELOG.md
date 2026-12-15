@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A session Claude Code resumed after it was killed no longer shows the old prompt beside the new
+  one.** The first time the mod puts a prompt to Loopback in a session, it first tells Loopback that no
+  earlier turn of the main agent's is running, as it does when a turn ends. That closes the permission
+  prompts and plan reviews a killed process left open under the same session, and nothing of another
+  session's or a subagent's.
+
 ## 0.11.0 (2026-12-09)
 
 The Claude Code plugin is 0.11.0. Agents can talk to each other through Loopback Messages, where your deployment turns it on.
