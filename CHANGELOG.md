@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 (2026-12-16)
+
+The Claude Code plugin is 0.11.1.
 
 - **A session Claude Code resumed after it was killed no longer shows the old prompt beside the new
   one.** The first time the mod puts a prompt to Loopback in a session, it first tells Loopback that no
