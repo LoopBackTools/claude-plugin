@@ -10,9 +10,7 @@ minimumReleaseAge: 20160
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here.
 minimumReleaseAgeExclude:
-  - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "@loopbacktools/client@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
