@@ -29,6 +29,10 @@ export interface EngineInterface {
 	readonly clock: {
 		readonly sleep: (ms: number, options?: { readonly signal?: AbortSignal }) => Promise<void>;
 	};
+	readonly env: {
+		/** Sets a variable for whatever Claude Code starts from then on, or says why not. */
+		readonly set: (name: string, value: string) => Promise<{ readonly deny?: string }>;
+	};
 	readonly mcp: {
 		readonly connect: (server: string) => Promise<McpConnectResult>;
 		/** `asApp`, from 2.1.353 on, also calls a tool its server keeps from the model. */

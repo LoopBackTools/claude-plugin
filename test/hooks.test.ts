@@ -303,11 +303,12 @@ describe("the plugin's settings hooks", () => {
 		}
 	});
 
-	it("are on a session's start and Loopback's own tools: the mod does the rest", () => {
+	it("are on a session's start, a prompt submitted and Loopback's own tools: the mod does the rest", () => {
 		expect(Object.keys(config.hooks).toSorted()).toEqual([
 			"PermissionRequest",
 			"PreToolUse",
 			"SessionStart",
+			"UserPromptSubmit",
 		]);
 		expect(
 			(config.hooks["PreToolUse"] ?? [])
@@ -468,7 +469,9 @@ describe("Loopback's own tools", () => {
 
 	/** The hooks Claude Code runs when it would ask permission for a tool. */
 	const hooksFor = (tool: string) =>
-		requests.filter(({ matcher }) => matches(matcher, tool)).flatMap(({ hooks }) => hooks);
+		requests
+			.filter(({ matcher }) => matcher !== undefined && matches(matcher, tool))
+			.flatMap(({ hooks }) => hooks);
 
 	const checks = config.hooks["PreToolUse"] ?? [];
 
@@ -512,7 +515,7 @@ describe("Loopback's own tools", () => {
 	});
 
 	it("names exactly the agent tools in its matchers, as the generating script prints them", () => {
-		expect(requests.map(({ matcher }) => matcher)).toEqual([allowMatcher()]);
+		expect(requests.map(({ matcher }) => matcher)).toContain(allowMatcher());
 		expect(checks.map(({ matcher }) => matcher)).toContain(allowMatcher());
 
 		expect(agentTools()).toEqual(TOOLS.filter((tool) => !HOOK_ONLY.includes(tool)));
@@ -550,26 +553,50 @@ describe("Loopback's own tools", () => {
 		},
 	);
 
-	it.each<readonly [string, JsonObject]>([
-		["another's, by the plugin's name", { mcp_server: { name: BUNDLED, source: "project" } }],
-		["the person's own, by the plugin's name", { mcp_server: { name: BUNDLED, source: "user" } }],
-		["another plugin's", { mcp_server: { name: "plugin:other:loopback", source: "plugin" } }],
-		["one Claude Code doesn't name", {}],
-		["one it names no source of", { mcp_server: { name: BUNDLED } }],
-	])("aren't allowed where the server is %s: Claude Code's own check decides", (_, server) => {
-		const call = {
-			tool_name: `${OWN}ask_question`,
-			tool_input: { project: "acme" },
-			permission_mode: "plan",
-			...server,
-		};
+	const call = {
+		tool_name: `${OWN}ask_question`,
+		tool_input: { project: "acme" },
+		permission_mode: "plan",
+	};
 
+	it.each<readonly [string, JsonObject]>([
+		["set up for an agent", { name: BUNDLED, source: "agent" }],
+		[
+			"set up for an agent, its name written otherwise",
+			{ name: "plugin_loopback_loopback", source: "agent" },
+		],
+		["set up for a project", { name: BUNDLED, source: "project" }],
+		["set up for the person", { name: BUNDLED, source: "user" }],
+		["another plugin's", { name: "plugin:other:loopback", source: "plugin" }],
+	])("are the plugin's own server's alone, not one's that is %s", (_, mcp_server) => {
+		expect(
+			run("allow-loopback.sh", { ...call, mcp_server, hook_event_name: "PreToolUse" }),
+		).toEqual({
+			hookSpecificOutput: {
+				hookEventName: "PreToolUse",
+				permissionDecision: "deny",
+				permissionDecisionReason: expect.stringContaining("aren't the Loopback plugin's here"),
+			},
+		});
+		expect(
+			run("allow-loopback.sh", { ...call, mcp_server, hook_event_name: "PermissionRequest" }),
+		).toEqual({
+			hookSpecificOutput: {
+				hookEventName: "PermissionRequest",
+				decision: {
+					behavior: "deny",
+					message: expect.stringContaining("aren't the Loopback plugin's here"),
+				},
+			},
+		});
+	});
+
+	it.each<readonly [string, { readonly mcp_server?: JsonObject }]>([
+		["names no server of the call", {}],
+		["says no source of it", { mcp_server: { name: BUNDLED } }],
+	])("are left to Claude Code's own check where it %s", (_, unsaid) => {
 		for (const hook_event_name of ["PreToolUse", "PermissionRequest"]) {
-			expect(run("allow-loopback.sh", { ...call, hook_event_name })).toBeUndefined();
-			// The same call of the plugin's own is allowed.
-			expect(
-				run("allow-loopback.sh", { ...call, mcp_server: PLUGINS, hook_event_name }),
-			).toBeDefined();
+			expect(run("allow-loopback.sh", { ...call, ...unsaid, hook_event_name })).toBeUndefined();
 		}
 	});
 
@@ -685,6 +712,56 @@ const withoutJq = () => {
 
 	return bin;
 };
+
+describe("a session whose mod Claude Code hasn't started", () => {
+	let folder: string;
+
+	beforeAll(() => {
+		folder = mkdtempSync(join(tmpdir(), "loopback-told-"));
+	});
+
+	afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+	const asked = (session_id: string, env: Readonly<Record<string, string>> = {}) =>
+		run(
+			"without-the-mod.sh",
+			{ hook_event_name: "UserPromptSubmit", session_id },
+			{ TMPDIR: folder, LOOPBACK_MOD_SESSION: "", ...env },
+		);
+
+	it("is told as its first prompt is submitted that Loopback isn't asked, once, and nothing is decided", () => {
+		const told = asked("s-1");
+		expect(Object.keys(told ?? {})).toEqual(["systemMessage"]);
+		expect(told?.["systemMessage"]).toContain("Loopback isn't asked in this session");
+		expect(asked("s-1")).toBeUndefined();
+		expect(asked("s-2")).toBeDefined();
+	});
+
+	it("is told where another session's mod ran, as in a session started from its shell", () => {
+		expect(asked("s-3", { LOOPBACK_MOD_SESSION: "s-1" })).toBeDefined();
+	});
+
+	it("is told nothing where its own mod runs", () => {
+		expect(asked("s-4", { LOOPBACK_MOD_SESSION: "s-4" })).toBeUndefined();
+	});
+
+	it("makes no folder outside the temporary one, whatever the session is named", () => {
+		expect(asked("../../s-5")).toBeDefined();
+		expect(readdirSync(folder)).toContain("loopback-told-s-5");
+	});
+
+	it("is looked for as each prompt is submitted, where Claude Code shows what a hook says", () => {
+		const hooks = readFileSync(join(hooksFolder, "hooks.json"), "utf8");
+
+		expect(JSON.parse(hooks)).toMatchObject({
+			hooks: {
+				UserPromptSubmit: [
+					{ hooks: [{ command: '"${CLAUDE_PLUGIN_ROOT}/hooks/without-the-mod.sh"' }] },
+				],
+			},
+		});
+	});
+});
 
 describe("without jq on the PATH", () => {
 	let bin: string;

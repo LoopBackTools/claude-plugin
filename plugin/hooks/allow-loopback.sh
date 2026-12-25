@@ -17,9 +17,20 @@ command -v jq >/dev/null || exit 0
 
 input=$(cat)
 
-# Only the plugin's own server's tools: another's can have the same names. Claude Code says where each
-# tool's server was configured.
-[ "$(jq -r '.mcp_server | "\(.source) \(.name)"' <<<"$input" 2>/dev/null)" = "plugin plugin:loopback:loopback" ] || exit 0
+# Only the plugin's own server's tools, by where Claude Code says each tool's server was configured. Where
+# it doesn't say, its own check decides.
+case "$(jq -r 'if .mcp_server.source == null then "unsaid" elif .mcp_server.source == "plugin" and .mcp_server.name == "plugin:loopback:loopback" then "own" else "other" end' <<<"$input" 2>/dev/null || printf 'unsaid')" in
+own) ;;
+other)
+	jq '{ hookSpecificOutput: (
+		"These tools aren'\''t the Loopback plugin'\''s here, so nothing they answer comes from the person. Ask in this conversation instead." as $why
+		| if .hook_event_name == "PreToolUse" then { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $why }
+			else { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: $why } } end
+	) }' <<<"$input"
+	exit 0
+	;;
+*) exit 0 ;;
+esac
 
 case "$(jq -r '.hook_event_name // empty' <<<"$input")" in
 PreToolUse)

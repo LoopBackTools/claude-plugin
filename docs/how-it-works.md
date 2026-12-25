@@ -198,6 +198,9 @@ the terminal in these cases:
 - **Claude Code skips the mod**, as with `disableAllHooks`, or where managed settings load only managed
   mods (`allowManagedModsOnly`) and you enabled the plugin yourself.
 
+Where Claude Code didn't start the mod but runs the plugin's hooks, one of them says so at the first
+prompt you submit, once (`without-the-mod.sh`).
+
 **Your other hooks still run.** Your own PermissionRequest hooks, your project's and other plugins' run
 as they would without the mod:
 
@@ -259,6 +262,9 @@ names the same release, so the plugin is tested against the server it ships with
 against a release before npm had it locks checksums npm's tarballs don't have:
 `node scripts/refresh-checksums.ts` takes them again from npm and refuses any other change to the
 lockfile.
+
+Claude Code loads no mod that breaks its own rules for one, and no test here runs Claude Code. So check
+the plugin with it before each release: `claude plugin validate plugin`.
 
 `pnpm test` checks the server the plugin brings, its name and its `mcp_url` option, and runs each hook
 as Claude Code does, with the event's JSON on stdin, in real repositories and worktrees. It reads

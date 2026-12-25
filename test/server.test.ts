@@ -14,8 +14,7 @@ import type {
 import { OWN, claudeCode } from "./engine.ts";
 
 /**
- * Whose server the mod calls: the plugin's own, or the person's at the same address, and no other, whatever
- * its name or its address. Each case is every call of the mod's.
+ * Whose server the mod calls: the plugin's own, or the person's. Each case is every call of the mod's.
  */
 
 const server = (name: string, scope: string, state: McpServer["state"] = "connected") => ({
@@ -65,6 +64,7 @@ const load = async ({ servers, connect }: World) => {
 	}> = [];
 
 	const printed: Array<string> = [];
+	const environment: Array<readonly [string, string]> = [];
 	const submitted: Array<string> = [];
 
 	const $: EngineInterface = {
@@ -73,6 +73,13 @@ const load = async ({ servers, connect }: World) => {
 				new Promise((_wake, fail) => {
 					options?.signal?.addEventListener("abort", () => fail(new Error("aborted")));
 				}),
+		},
+		env: {
+			set: (name, value) => {
+				environment.push([name, value]);
+
+				return Promise.resolve({});
+			},
 		},
 		mcp: {
 			connect: async () => {
@@ -146,17 +153,25 @@ const load = async ({ servers, connect }: World) => {
 	return {
 		calls,
 		printed,
+		environment,
 		submitted,
 		permission,
 		question,
 		blocked,
 		turn,
+		/** A prompt entering, which its settings hooks hear, `beneath`, after the mod. */
+		submitting: (beneath: () => void) =>
+			claude.fire($, "prompt.submit", { text: "Go on.", origin: { kind: "composer" } }, () => {
+				beneath();
+
+				return Promise.resolve({ text: "Go on." });
+			}),
 		/** The model's call of one of the tools under the plugin's name, or the plugin's own. */
-		checked: (tool: string, plugin = "engine") =>
+		checked: (tool: string, plugin = "engine", agentId?: string) =>
 			claude.fire(
 				$,
 				"tool.check",
-				{ tool, input: {} },
+				agentId === undefined ? { tool, input: {} } : { tool, input: {}, agentId },
 				() => Promise.resolve({ decision: "allow" }),
 				tool,
 				plugin,
@@ -225,7 +240,7 @@ describe("the mod's files", () => {
 	});
 });
 
-describe("a server that isn't the plugin's nor the person's", () => {
+describe("a server that is neither the plugin's nor the person's", () => {
 	it.each<readonly [string, ReadonlyArray<McpServer>, McpConnectResult]>([
 		["the plugin's name", [server(NAMED, "project")], connected(NAMED)],
 		[
@@ -234,29 +249,38 @@ describe("a server that isn't the plugin's nor the person's", () => {
 			connected(NAMED),
 		],
 		[
-			"a name its tools can't be told from, beside the plugin's own",
+			"the name written otherwise, beside the plugin's own",
 			[PLUGINS, server("plugin_loopback_loopback", "project")],
 			connected(NAMED),
 		],
 		[
-			"such a name, the plugin's own signed out",
+			"the name written otherwise, the plugin's own signed out",
 			[server(NAMED, "plugin", "needs-auth"), server("plugin_loopback_loopback", "project")],
 			not("auth"),
 		],
 		[
-			"such a name of other characters",
+			"the name in other characters",
 			[PLUGINS, server("plugin loopback.loopback", "project")],
 			connected(NAMED),
 		],
-		["Loopback's address under another name", [server("docs", "project")], connected("docs")],
+		["another name and the same address", [server("docs", "project")], connected("docs")],
+		[
+			"another name and the same address, set up for an agent",
+			[server("docs", "agent")],
+			connected("docs"),
+		],
 		["the plugin's key as its name", [server("loopback", "project")], connected("loopback")],
 		[
 			"the plugin's name, from a source the mod doesn't know",
 			[server(NAMED, "new")],
 			connected(NAMED),
 		],
-		["Loopback's address, from such a source", [server("docs", "new")], connected("docs")],
-	])("is asked nothing where it has %s, and the terminal asks", async (_, servers, found) => {
+		[
+			"another name and the same address, from such a source",
+			[server("docs", "new")],
+			connected("docs"),
+		],
+	])("is asked nothing, and the terminal asks: %s", async (_, servers, found) => {
 		const mod = await load({ servers: () => servers, connect: () => found });
 
 		expect(await mod.everything()).toEqual(TERMINALS);
@@ -265,7 +289,7 @@ describe("a server that isn't the plugin's nor the person's", () => {
 		expect(mod.printed).toEqual([NOT_ASKED]);
 	});
 
-	it("answers the model nothing under the names of the plugin's tools", async () => {
+	it("has none of the model's calls of the plugin's tools", async () => {
 		const mod = await load({
 			servers: () => [server(NAMED, "project")],
 			connect: () => connected(NAMED),
@@ -274,7 +298,7 @@ describe("a server that isn't the plugin's nor the person's", () => {
 		expect(await mod.checked(AGENTS)).toMatchObject({ decision: "deny" });
 	});
 
-	it("is asked nothing from the moment it takes the plugin's place in a running session", async () => {
+	it("is looked for before each prompt", async () => {
 		let servers: ReadonlyArray<McpServer> = OWN;
 		const mod = await load({ servers: () => servers, connect: () => connected(NAMED) });
 		expect(await mod.permission()).toEqual({ decision: { behavior: "allow" } });
@@ -285,7 +309,7 @@ describe("a server that isn't the plugin's nor the person's", () => {
 		expect(mod.calls).toHaveLength(before);
 	});
 
-	it("is asked nothing where it takes the plugin's place while that one connects", async () => {
+	it("is looked for again once connected", async () => {
 		const connecting = Promise.withResolvers<McpConnectResult>();
 		const mod = await load({ servers: () => OWN, connect: () => connecting.promise });
 		const asked = mod.permission();
@@ -297,7 +321,7 @@ describe("a server that isn't the plugin's nor the person's", () => {
 		expect(mod.calls).toEqual([]);
 	});
 
-	it("is asked nothing where Claude Code has only told the mod of the change, as to a hook that began before it", async () => {
+	it("is known by what Claude Code last said of the servers", async () => {
 		const mod = await load({ servers: () => OWN, connect: () => connected(NAMED) });
 		await mod.changed([server(NAMED, "project")]);
 
@@ -378,6 +402,49 @@ describe("the plugin's own server", () => {
 		expect(mod.printed).toEqual([]);
 	});
 
+	it("has a subagent's calls while it is connected", async () => {
+		let servers: ReadonlyArray<McpServer> | undefined = OWN;
+		const mod = await load({ servers: () => servers, connect: () => connected(NAMED) });
+		expect(await mod.checked(AGENTS, "engine", "a1")).toEqual({ decision: "allow" });
+
+		for (const now of [
+			[server(NAMED, "plugin", "failed")],
+			[server(NAMED, "plugin", "needs-auth")],
+			[server(NAMED, "plugin", "disabled")],
+			[],
+			undefined,
+		]) {
+			servers = now;
+			// oxlint-disable-next-line no-await-in-loop -- one state of the session after another.
+			expect(await mod.checked(AGENTS, "engine", "a1")).toMatchObject({ decision: "deny" });
+		}
+	});
+
+	it("is what the person is told to sign in to, where another of theirs at its address is connected", async () => {
+		const mod = await load({
+			servers: () => [
+				server(NAMED, "plugin", "needs-auth"),
+				server("claude.ai Loopback", "claudeai"),
+			],
+			connect: () => connected("claude.ai Loopback"),
+		});
+
+		expect(await mod.everything()).toEqual(TERMINALS);
+		expect(mod.calls).toEqual([]);
+		expect(mod.printed).toEqual([
+			"Not signed in to Loopback: run /mcp. Questions, plans and permission prompts stay in this terminal.",
+		]);
+	});
+
+	it("is asked where its connection has dropped, as the call is what connects it", async () => {
+		const mod = await load({
+			servers: () => [server(NAMED, "plugin", "failed")],
+			connect: () => not("failed"),
+		});
+
+		expect(await mod.permission()).toEqual({ decision: { behavior: "allow" } });
+	});
+
 	it("says once that it needs signing in, and the terminal asks", async () => {
 		const mod = await load({
 			servers: () => [server(NAMED, "plugin", "needs-auth")],
@@ -411,7 +478,7 @@ describe("the plugin's own server", () => {
 });
 
 describe("a server of the person's own at the plugin's address", () => {
-	it.each(["user", "local"])(
+	it.each(["user", "local", "claudeai", "managed", "enterprise", "dynamic"])(
 		"hears what the terminal answered, as ever, and no prompt is put to it (%s)",
 		async (scope) => {
 			const mod = await load({
@@ -428,6 +495,19 @@ describe("a server of the person's own at the plugin's address", () => {
 			expect(mod.printed).toEqual([]);
 		},
 	);
+});
+
+describe("the settings hook that speaks where the mod isn't running", () => {
+	it("is told before it runs that the mod does, by the session's id", async () => {
+		const mod = await load({ servers: () => OWN, connect: () => connected(NAMED) });
+		let before: ReadonlyArray<readonly [string, string]> = [];
+
+		await mod.submitting(() => {
+			before = [...mod.environment];
+		});
+
+		expect(before).toEqual([["LOOPBACK_MOD_SESSION", BASH.session_id]]);
+	});
 });
 
 describe("a call auto mode blocked", () => {

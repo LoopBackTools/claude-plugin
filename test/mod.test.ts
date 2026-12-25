@@ -187,6 +187,7 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 					sleeps.push({ ms, signal: options?.signal, wake });
 				}),
 		},
+		env: { set: () => Promise.resolve({}) },
 		mcp: {
 			connect: (server) => {
 				connects.push(server);

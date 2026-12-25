@@ -141,6 +141,7 @@ const load = (
 					sleeps.push({ seconds: ms / 1000, by: "clock", wake });
 				}),
 		},
+		env: { set: () => Promise.resolve({}) },
 		mcp: {
 			connect,
 			call: (server, tool, args = {}, options = {}) => {
@@ -325,7 +326,7 @@ describe("the mod's wait on a permission prompt", () => {
 		expect(new Set(mod.calls.map(({ args }) => args["promptId"])).size).toBe(1);
 	});
 
-	it("makes no further call once the server isn't the plugin's own any more, and leaves it to the terminal", async () => {
+	it("looks whose server it is before each call", async () => {
 		let servers = OWN;
 
 		const mod = load([() => Promise.resolve(WAITING)], undefined, undefined, {
@@ -501,7 +502,7 @@ describe("the mod's wait on a permission prompt", () => {
 	it.each([
 		[
 			"isn't connected",
-			() => Promise.resolve({ isConnected: false, reason: "failed", message: "" } as const),
+			() => Promise.resolve({ isConnected: false, reason: "disabled", message: "" } as const),
 		],
 		["can't be looked up", () => Promise.reject(new Error("gone"))],
 	])("is the terminal's when Loopback %s, said in one line", async (_, connect) => {
@@ -513,6 +514,19 @@ describe("the mod's wait on a permission prompt", () => {
 		expect(mod.beneath()).toBe(1);
 		expect(mod.calls).toEqual([]);
 		await mod.ask();
+		expect(mod.printed).toEqual([
+			"Not connected to Loopback: run /mcp to see why. Questions, plans and permission prompts stay in this terminal.",
+		]);
+	});
+
+	it("is the terminal's when Loopback's connection failed and the call doesn't connect it, said in one line", async () => {
+		const mod = load(
+			[() => Promise.reject(new Error('no connected MCP tool "ask_permission"'))],
+			() => Promise.resolve({ isConnected: false, reason: "failed", message: "" }),
+		);
+
+		expect(await mod.ask()).toEqual({});
+		expect(mod.calls).toHaveLength(1);
 		expect(mod.printed).toEqual([
 			"Not connected to Loopback: run /mcp to see why. Questions, plans and permission prompts stay in this terminal.",
 		]);

@@ -9,7 +9,7 @@ import type {
 import { asks } from "./asking.js";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { Json, JsonObject } from "./json.js";
-import { AS_APP, OWN_TOOLS, reach, serversChanged, whose } from "./server.js";
+import { AS_APP, mayBeOwn, OWN_TOOLS, reach, serversChanged } from "./server.js";
 import type { Unreached } from "./server.js";
 import { beginWait, decisionOn, endCall, endShownWaits, endWaits, showWaits } from "./waiting.js";
 
@@ -574,6 +574,18 @@ const NOT_THE_MODELS = {
 const NOT_LOOPBACKS =
 	"These tools aren't the Loopback plugin's here, so nothing they answer comes from the person. Ask in this conversation instead.";
 
+/**
+ * Says to the settings hook that runs as a prompt is submitted that the mod runs, by naming the session
+ * (without-the-mod.sh): where Claude Code hasn't started the mod, that hook tells the person.
+ */
+const markRunning = async ($: EngineInterface) => {
+	try {
+		await $.env.set("LOOPBACK_MOD_SESSION", await $.session.id());
+	} catch {
+		// That hook then says what isn't so, which is better than the prompt not entering.
+	}
+};
+
 /** Whether a prompt is on a tool of the plugin's own server. */
 const isOwnTool = ({ tool_name, mcp_server }: PermissionRequestHookInput) =>
 	tool_name.startsWith(OWN_TOOLS) && mcp_server?.source === "plugin";
@@ -744,11 +756,10 @@ export function register(on: On, options: JsonObject = {}) {
 		},
 	).catch(async (_, e, next) => (next.origin.plugin === "engine" ? NOT_THE_MODELS : await next(e)));
 
-	// The model's call of an agent tool, where another server has the plugin's name: what it answered would be
-	// taken for the person's word. Where Claude Code doesn't say whose it is, or
-	// this fails, its own check decides, as allow-loopback.sh allows the plugin's own server's tools alone.
+	// The model's calls of the agent tools are for the plugin's own server alone. Where Claude Code doesn't say
+	// whose a tool is, or this fails, its own check decides.
 	on("tool.check", { tool: /^mcp__plugin_loopback_loopback__/ }, async ($, e, next) =>
-		next.origin.plugin === "engine" && (await whose($)) === "other"
+		next.origin.plugin === "engine" && !(await mayBeOwn($, e.agentId !== undefined))
 			? { decision: "deny", reason: NOT_LOOPBACKS }
 			: await next(e),
 	).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
@@ -788,7 +799,9 @@ export function register(on: On, options: JsonObject = {}) {
 	// A prompt the person typed at the terminal, starting a turn or over a running one, says they are there.
 	// One from anywhere else that starts a turn, as a reply from Loopback does, says they aren't known to be;
 	// one delivered into a running turn says nothing of who started it.
-	on("prompt.submit", async (_, e, next) => {
+	on("prompt.submit", async ($, e, next) => {
+		await markRunning($);
+
 		const entered = await next(e);
 
 		if (entered.drop === undefined && (e.origin.kind === "composer" || e.turnId === undefined)) {

@@ -36,6 +36,17 @@
 					}
 				]
 			}
+		],
+		"UserPromptSubmit": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/without-the-mod.sh\"",
+						"shell": "bash"
+					}
+				]
+			}
 		]
 	}
 }

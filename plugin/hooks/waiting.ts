@@ -7,7 +7,7 @@ import type {
 } from "claude-code";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { JsonObject } from "./json.js";
-import { AS_APP, reach, whose } from "./server.js";
+import { AS_APP, OWN_SERVER, reach, whose } from "./server.js";
 import type { Unreached } from "./server.js";
 
 /**
@@ -327,7 +327,14 @@ async function serverFor($: EngineInterface, reached: string | undefined) {
 		try {
 			const found = await reach($);
 
-			return "own" in found && !found.own ? { unreached: "persons" } : found;
+			if ("own" in found) {
+				return found.own ? found : { unreached: "persons" };
+			}
+
+			// One that has dropped is connected by the call, and by nothing before it.
+			return found.unreached === "failed" && (await whose($)) === "own"
+				? { server: OWN_SERVER, dropped: true }
+				: found;
 		} catch {
 			return { unreached: "failed" };
 		}
@@ -393,7 +400,7 @@ async function waitedOn(
 		answered.abort();
 
 		if (answer === "missing" && reached === undefined) {
-			return { unreached: "missing" };
+			return { unreached: "dropped" in found ? "failed" : "missing" };
 		}
 
 		reached = found.server;

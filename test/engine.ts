@@ -137,6 +137,11 @@ export const claudeCode = (
 		const [matcher, hook] =
 			registered.length === 1 ? [undefined, registered[0]] : [registered[0], registered[1]];
 
+		// Claude Code loads no mod that registers two hooks on an event for every call of it.
+		if (matcher === undefined && hooks[event].some((each) => each.matcher === undefined)) {
+			throw new Error(`on("${event}") is registered twice without a matcher`);
+		}
+
 		const at =
 			hooks[event].push({
 				matcher,

@@ -11,7 +11,7 @@ import type { EngineInterface } from "claude-code";
 const KEY = "loopback";
 
 /** The name Claude Code runs it under. */
-const OWN_SERVER = "plugin:loopback:loopback";
+export const OWN_SERVER = "plugin:loopback:loopback";
 
 /**
  * How the mod calls its tools: also those Loopback lists for the plugin alone, kept from the model, which a
@@ -22,8 +22,18 @@ export const AS_APP = { asApp: true } as const;
 /** Where Claude Code says a server a plugin brings was configured. */
 const PLUGINS = "plugin";
 
-/** Where it says one was that the person added themselves: for every project, or for this one alone. */
-const PERSONS: ReadonlySet<string> = new Set(["user", "local"]);
+/**
+ * Where it says one was that the person or their organization added: for every project or this one alone, on
+ * claude.ai, by managed settings, or as they started Claude Code.
+ */
+const PERSONS: ReadonlySet<string> = new Set([
+	"user",
+	"local",
+	"claudeai",
+	"managed",
+	"enterprise",
+	"dynamic",
+]);
 
 /** A server's name as its tools' names have it. */
 const inTools = (server: string) => server.replaceAll(/[^\w-]/g, "_");
@@ -41,10 +51,11 @@ export type Unreached = "other" | "persons" | "unknown" | (string & {});
 /** The server to call, by its name, and whether it is the plugin's own, whose tools the agent calls unasked. */
 export type Reached = { readonly server: string; readonly own: boolean };
 
-/** One of the session's MCP servers: its name, and where it was configured. */
+/** One of the session's MCP servers: its name, where it was configured, and how its connection stands. */
 interface Server {
 	readonly name: string;
 	readonly scope: string;
+	readonly state: string;
 }
 
 /** The session's servers as Claude Code last told the mod they changed; nothing before it has. */
@@ -94,9 +105,23 @@ const whoseOf = (servers: ReadonlyArray<Server> | undefined) => {
 	return FIRST.find((is) => either.has(is)) ?? "unknown";
 };
 
+/** How the connection of the server by the plugin's name stands. */
+const stateOf = (servers: ReadonlyArray<Server> | undefined) =>
+	servers?.find(({ name }) => name === OWN_SERVER)?.state;
+
 /** Whose server has the plugin's name now. */
 export async function whose($: EngineInterface) {
 	return whoseOf(await serversIn($));
+}
+
+/**
+ * Whether a call of the model's by the names of the plugin's tools is for the plugin's own server: for a
+ * subagent's, that one has to be connected.
+ */
+export async function mayBeOwn($: EngineInterface, isSubagents: boolean) {
+	const servers = await serversIn($);
+
+	return whoseOf(servers) !== "other" && (!isSubagents || stateOf(servers) === "connected");
 }
 
 /** Loopback's server, connected, the plugin's own or the person's; or why none is to be called. */
@@ -114,6 +139,11 @@ export async function reach(
 
 	if (!found.isConnected) {
 		return { unreached: found.reason };
+	}
+
+	// Claude Code connects another at the same address while the plugin's own waits to be signed in to.
+	if (found.server !== OWN_SERVER && stateOf(servers) === "needs-auth") {
+		return { unreached: "auth" };
 	}
 
 	if (found.server !== OWN_SERVER) {
