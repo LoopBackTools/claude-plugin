@@ -8,9 +8,4 @@ minimumReleaseAge: 20160
 # own releases, and fixes of published advisories. Each is excluded by its exact version, with the day
 # it was published and the day it is two weeks old, and goes from this list on that day
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
-# place here.
-minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
-  - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+# place here. The list, minimumReleaseAgeExclude, is left out while it is empty, as it is now.

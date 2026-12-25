@@ -116,7 +116,8 @@ describe("the two-week dependency-age rule", () => {
 		expect(/^minimumReleaseAge: (\d+)$/m.exec(workspace)?.[1]).toBe(String(TWO_WEEKS));
 
 		const excludes = excludesIn(workspace);
-		expect(excludes.length).toBeGreaterThan(0);
+		// The list is there with an entry, or not at all.
+		expect(excludes.length > 0).toBe(/^\s*"?minimumReleaseAgeExclude/m.test(workspace));
 
 		for (const { spec, comment } of excludes) {
 			const [, published, old] = REASON.exec(comment ?? "") ?? [];
@@ -149,9 +150,8 @@ describe("the two-week dependency-age rule", () => {
 		}
 	});
 
-	it("has a reason above the excludes", () => {
-		const workspace = read("pnpm-workspace.yaml");
-		const header = workspace.slice(0, workspace.indexOf("minimumReleaseAgeExclude:"));
+	it("has a reason above the excludes, or where they would be", () => {
+		const [header = ""] = read("pnpm-workspace.yaml").split(/^minimumReleaseAgeExclude:/m);
 
 		expect(header).toMatch(/before they are two weeks old/);
 		expect(header).toMatch(/goes from this list on that day/);
