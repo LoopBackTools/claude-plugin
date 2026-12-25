@@ -2,8 +2,8 @@
 
 ## 0.11.2 (2026-12-25)
 
-The Claude Code plugin is 0.11.2. It is a safety fix: please update. Claude Code doesn't do it by itself, so run
-both of these, then restart Claude Code. `claude plugin list` then says 0.11.2.
+The Claude Code plugin is 0.11.2. It is a safety fix: please update. To be sure you have it, run
+both of these and restart Claude Code. `claude plugin list` then says 0.11.2.
 
 ```sh
 claude plugin marketplace update loopback
