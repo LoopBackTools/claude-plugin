@@ -12,7 +12,6 @@ claude plugin update loopback@loopback
 - Where the plugin can't make sure of Loopback's server, questions, plans and permission prompts stay in the
   terminal, and a line says so.
 - They stay there too where Claude Code doesn't start the plugin's mod, as under some organizations' settings.
-- If you run Loopback yourself, plans and permission prompts need server 0.9.0 or later.
 - Updates about calls auto mode blocked need Claude Code 2.1.353 or later.
 
 ## 0.11.1 (2026-12-16)
