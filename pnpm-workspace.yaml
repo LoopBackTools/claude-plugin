@@ -9,3 +9,10 @@ minimumReleaseAge: 20160
 # it was published and the day it is two weeks old, and goes from this list on that day
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here. The list, minimumReleaseAgeExclude, is left out while it is empty, as it is now.
+
+# hono's advisory in its adapters for AWS Lambda and Lambda@Edge, which nothing here imports: they build a
+# request's address from its Host header unchecked. hono comes in only through our own packages, for the tests,
+# and they name 4.13.19. Drop this once they name 4.13.26 or later.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fchq-xxfc-3c5m
