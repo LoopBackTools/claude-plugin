@@ -2,22 +2,18 @@
 
 ## 0.11.2 (2026-12-25)
 
-The Claude Code plugin is 0.11.2. It is a safety fix: please update. To be sure you have it, run
-both of these and restart Claude Code. `claude plugin list` then says 0.11.2.
+This is a security update. The Claude Code plugin is 0.11.2. Run both commands, then restart Claude Code:
 
 ```sh
 claude plugin marketplace update loopback
 claude plugin update loopback@loopback
 ```
 
-- **The plugin makes sure of Loopback's server before it asks it anything.** Where it can't, your questions,
-  plans and permission prompts stay in the terminal, and one line says so.
-- **Only the plugin's mod asks Loopback now.** It asks again through a dropped connection, for every prompt.
-  Where Claude Code doesn't start the mod, as where your organization's settings load only its own, prompts
-  stay in the terminal, and one line at your first prompt says so.
-- **Your own Loopback has to run server 0.9.0 or later** for plans and permission prompts to reach it.
-- **The update about a call auto mode blocked needs Claude Code 2.1.353 or later.** With an earlier one the
-  block stands as before, and you aren't told of it in Loopback.
+- Where the plugin can't make sure of Loopback's server, questions, plans and permission prompts stay in the
+  terminal, and a line says so.
+- They stay there too where Claude Code doesn't start the plugin's mod, as under some organizations' settings.
+- If you run Loopback yourself, plans and permission prompts need server 0.9.0 or later.
+- Updates about calls auto mode blocked need Claude Code 2.1.353 or later.
 
 ## 0.11.1 (2026-12-16)
 
