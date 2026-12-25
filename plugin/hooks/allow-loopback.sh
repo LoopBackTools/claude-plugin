@@ -17,6 +17,10 @@ command -v jq >/dev/null || exit 0
 
 input=$(cat)
 
+# Only the plugin's own server's tools: another's can have the same names. Claude Code says where each
+# tool's server was configured.
+[ "$(jq -r '.mcp_server | "\(.source) \(.name)"' <<<"$input" 2>/dev/null)" = "plugin plugin:loopback:loopback" ] || exit 0
+
 case "$(jq -r '.hook_event_name // empty' <<<"$input")" in
 PreToolUse)
 	jq -n '{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }'

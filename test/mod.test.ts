@@ -9,6 +9,7 @@ import type {
 	Events,
 	Line,
 	McpConnectResult,
+	McpServer,
 	McpToolResult,
 	PromptSubmitResult,
 	ToolCallInput,
@@ -21,7 +22,7 @@ import { Exit, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { JsonObject } from "../plugin/hooks/json.ts";
 import { register } from "../plugin/hooks/register.ts";
-import { claudeCode } from "./engine.ts";
+import { claudeCode, OWN } from "./engine.ts";
 import type { Failing } from "./engine.ts";
 
 /**
@@ -109,7 +110,13 @@ const CONNECTED: McpConnectResult = { isConnected: true, server: "plugin:loopbac
  * The same Loopback, through a server the person added themselves, in whose place Claude Code leaves the
  * plugin's out: the agent's tools then come under its name, which the plugin doesn't allow unasked.
  */
-const THEIRS: McpConnectResult = { isConnected: true, server: "loopback" };
+const THEIRS = {
+	connect: (): Promise<McpConnectResult> =>
+		Promise.resolve({ isConnected: true, server: "loopback" }),
+	servers: (): ReadonlyArray<McpServer> => [
+		{ name: "loopback", scope: "user", state: "connected" },
+	],
+};
 
 /** A tool's answer, as its text. */
 const answer = (text: string, isError = false): McpToolResult => ({
@@ -137,6 +144,8 @@ const settled = () =>
 /** How Claude Code and Loopback answer the mod, where not as they do when Loopback takes every call. */
 interface Answers {
 	readonly connect?: () => Promise<McpConnectResult>;
+	/** The session's servers as Claude Code says them, or nothing where it doesn't. */
+	readonly servers?: () => ReadonlyArray<McpServer> | undefined;
 	readonly openInbox?: () => Promise<McpToolResult>;
 	readonly terminalAnswered?: () => Promise<McpToolResult>;
 	readonly sessionProject?: () => Promise<McpToolResult>;
@@ -224,6 +233,13 @@ const load = (answers: Answers = {}, switches: JsonObject = {}) => {
 			surfaces: () => Promise.resolve(["terminal"]),
 			root: answers.root ?? (() => Promise.resolve(checkout)),
 			cwd: answers.cwd ?? answers.root ?? (() => Promise.resolve(checkout)),
+		},
+		state: {
+			get: async () => {
+				await Promise.resolve();
+
+				return { value: (answers.servers ?? (() => OWN))() };
+			},
 		},
 		ui: { log: (text) => void printed.push(text) },
 	};
@@ -575,7 +591,7 @@ describe("a question of Claude Code's own", () => {
 	});
 
 	it("is the dialog's, with nothing printed, when the server connected is one the person added", async () => {
-		const mod = load({ connect: () => Promise.resolve(THEIRS) });
+		const mod = load(THEIRS);
 		const { core, answered } = dialog();
 		expect(await mod.toolCall(ASKED, core)).toBe(answered);
 		expect(await mod.toolCall({ ...ASKED, agentId: "a1" }, core)).toBe(answered);
@@ -943,9 +959,10 @@ describe("what the mod sends", () => {
 		}
 	});
 
-	it("goes to the plugin's own server, by the name Claude Code runs it under", async () => {
+	it("goes to a server the person added themselves, by its name, where that is the one connected", async () => {
 		const mod = load({
 			connect: () => Promise.resolve({ isConnected: true, server: "my-loopback" }),
+			servers: () => [{ name: "my-loopback", scope: "local", state: "connected" }],
 		});
 
 		await mod.turn();
@@ -980,7 +997,7 @@ describe("a turn that ends asking the person in the conversation", () => {
 	});
 
 	it("is let end, with nothing printed, when the server connected is one the person added", async () => {
-		const mod = load({ connect: () => Promise.resolve(THEIRS) });
+		const mod = load(THEIRS);
 		await mod.turn(ASKING);
 		expect(mod.submitted).toEqual([]);
 		expect(mod.printed).toEqual([]);
@@ -1456,7 +1473,7 @@ const own = <Result>(result: Result) => {
 describe("a hook of the mod's that fails", () => {
 	it("is answered for by a .catch at every event where its answer could refuse what was asked", () => {
 		const gating = load().registered.filter(({ event }) => GATING.has(event));
-		expect(gating).toHaveLength(11);
+		expect(gating).toHaveLength(12);
 		expect(gating.filter(({ caught }) => !caught)).toEqual([]);
 	});
 

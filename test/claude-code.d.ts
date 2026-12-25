@@ -12,6 +12,13 @@ export type McpConnectResult =
 	| { readonly isConnected: true; readonly server: string }
 	| { readonly isConnected: false; readonly reason: string; readonly message: string };
 
+/** One of the session's MCP servers: its name, where it was configured, and how its connection stands. */
+export interface McpServer {
+	readonly name: string;
+	readonly scope: string;
+	readonly state: "connected" | "pending" | "failed" | "needs-auth" | "disabled";
+}
+
 export interface McpToolResult {
 	readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
 	readonly isError: boolean;
@@ -24,7 +31,20 @@ export interface EngineInterface {
 	};
 	readonly mcp: {
 		readonly connect: (server: string) => Promise<McpConnectResult>;
-		readonly call: (server: string, tool: string, args?: JsonObject) => Promise<McpToolResult>;
+		/** `asApp`, from 2.1.353 on, also calls a tool its server keeps from the model. */
+		readonly call: (
+			server: string,
+			tool: string,
+			args?: JsonObject,
+			options?: { readonly asApp?: boolean },
+		) => Promise<McpToolResult>;
+	};
+	readonly state: {
+		/** The session's servers, as they stood when the hook that asks began; nothing where the host doesn't say. */
+		readonly get: (ref: {
+			readonly plugin: "engine";
+			readonly key: "servers";
+		}) => Promise<{ readonly value: ReadonlyArray<McpServer> | undefined }>;
 	};
 	readonly process: {
 		/** Runs a command by its argument vector, no shell, in `cwd` (the session's when absent). */
@@ -118,6 +138,18 @@ export interface PermissionRequestHookInput {
 	readonly session_id: string;
 	readonly cwd: string;
 	readonly agent_id?: string;
+	/** For an MCP tool: its server, and where that was configured. */
+	readonly mcp_server?: { readonly name: string; readonly source: string };
+}
+
+/** A call auto mode blocked, as its settings hook hears it. */
+export interface PermissionDeniedHookInput {
+	readonly tool_name: string;
+	readonly tool_input: unknown;
+	readonly session_id: string;
+	readonly cwd: string;
+	readonly agent_id?: string;
+	readonly reason: string;
 }
 
 /** The decision a hook gives on one, or none, and what else it says. */
@@ -169,6 +201,10 @@ export interface Line {
 
 /** Each event the mod hears: what it carries, and what its hooks answer. */
 export interface Events {
+	readonly "classic.PermissionDenied": {
+		readonly input: PermissionDeniedHookInput;
+		readonly result: JsonObject;
+	};
 	readonly "classic.PermissionRequest": {
 		readonly input: PermissionRequestHookInput;
 		readonly result: PermissionRequestResult;
@@ -194,6 +230,11 @@ export interface Events {
 		readonly input: SessionState;
 		readonly result: { readonly status: SessionState["status"] };
 	};
+	/** The session's servers have changed: the engine's own value, to a hook that names it. */
+	readonly "state.set": {
+		readonly input: { readonly value: ReadonlyArray<McpServer> | undefined };
+		readonly result: JsonObject;
+	};
 	readonly "tool.call": { readonly input: ToolCallInput; readonly result: ToolCallResult };
 	readonly "tool.check": { readonly input: ToolCheckInput; readonly result: ToolCheckResult };
 	readonly "tool.judge": { readonly input: ToolJudgeInput; readonly result: ToolJudgeResult };
@@ -214,6 +255,12 @@ export type Hook<Event extends keyof Events> = (
 /** Which calls a hook on a tool's event runs for. */
 export interface Matcher {
 	readonly tool: string | RegExp;
+}
+
+/** Which of the engine's own values a hook on `state.set` hears. */
+export interface ValueMatcher {
+	readonly plugin: "engine";
+	readonly key: "servers";
 }
 
 /** What an event's hooks answer. */
@@ -260,5 +307,7 @@ export interface Registration<Event extends keyof Events> {
 /** Registers a hook on an event, for the calls a matcher names, or every one. */
 export type On = <Event extends keyof Events>(
 	event: Event,
-	...registered: readonly [hook: Hook<Event>] | readonly [matcher: Matcher, hook: Hook<Event>]
+	...registered:
+		| readonly [hook: Hook<Event>]
+		| readonly [matcher: Matcher | ValueMatcher, hook: Hook<Event>]
 ) => Registration<Event>;

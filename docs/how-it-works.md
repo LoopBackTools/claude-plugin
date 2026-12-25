@@ -72,9 +72,9 @@ The tools, by who calls them:
 - **The plugin:** `review_plan`, `ask_permission`, `permission_denied`, `terminal_answered` and
   `session_project`.
   - Loopback lists `permission_denied` as for the app alone (`_meta.ui.visibility: ["app"]`). Claude
-    Code honours that, keeping it from the model, and the plugin's hook still calls it.
-  - The other four are listed, because the plugin's mod calls them, and Claude Code doesn't let a mod
-    call a hidden tool.
+    Code honours that, keeping it from the model, and lets the mod call it from 2.1.353 on. With an
+    older Claude Code you get no update on a blocked call.
+  - The other four are listed for the model too.
   - The mod refuses the model's own call of `ask_permission`, `review_plan`, `terminal_answered` or
     `session_project`, on the plugin's server and on one of Loopback's you added yourself, so the model
     can't put a prompt to you, take an answer meant for the plugin, or close your prompts. Where Claude
@@ -84,8 +84,8 @@ The tools, by who calls them:
     (`plugin.version_unsupported`).
 
 Claude Code names the plugin's server `plugin:loopback:loopback`, and its tools
-`mcp__plugin_loopback_loopback__ask_question` and the rest. Every hook that calls Loopback calls that
-server, and only its agent tools are allowed without asking.
+`mcp__plugin_loopback_loopback__ask_question` and the rest. Only that server's agent tools are allowed
+without asking, by where Claude Code says the server was configured, not by its name alone.
 
 ## Auto mode
 
@@ -117,13 +117,11 @@ When you answer in the terminal first, the ask in your inbox closes, through `te
   you were answering another closes as below.
 - **Otherwise it closes when the agent's turn ends**, as "Closed when the agent's turn ended.": the main
   agent's, or a subagent's when its own ends. An interrupt and an API error end a turn too. The main
-  agent's turn leaves a subagent's asks open, as its prompt may still be waiting. So does a prompt the
-  settings hook asked, which names no prompt; and every prompt, with a Loopback server before 0.8.3,
-  which refuses the close: the mod then tells it no more closes in that session, printing nothing.
+  agent's turn leaves a subagent's asks open, as its prompt may still be waiting. Every prompt closes so with a
+  Loopback server before 0.8.3, which refuses the close: the mod then tells it no more closes in that
+  session, printing nothing.
 - **Until then the ask stays in your inbox.** An Allow you give it there
   comes too late for that call. The same command again is a new prompt, and asks you afresh.
-  Where Claude Code skips the mod, an Allow given before the turn ends still reaches the next identical
-  call in that turn, from the same directory.
 - An ask closed so can't be answered any more, and nothing you do on it reaches the agent. The same
   call again asks you afresh. A plan review still owed to the agent, such as one you asked changes on
   that it hasn't seen yet, is left open for its next call, as a review can span turns. A permission
@@ -151,16 +149,15 @@ turn end (measured on 2.1.335). A turn's end closes the agent's open prompts, so
 the new turn's prompt too. So a plan or permission prompt of the agent's next turn is put to Loopback
 once Loopback has heard that end: three seconds after the turn ended at most, and at once when Loopback
 didn't answer the last call that told it a turn ended. Claude Code's own prompt shows in the terminal
-meanwhile. The settings hook, where it asks in the mod's place, waits the same way.
+meanwhile.
 
 What this leaves:
 
 - **A turn's end that takes Loopback longer than three seconds** can still arrive after the next turn's
   prompt, and close it. The terminal's prompt then decides.
-- **Managed settings that enable the plugin** leave the asking to its settings hook, whose call the mod
-  can't hold, so it isn't held for a turn's end either. With no terminal (`claude -p`), a permission prompt
-  waits for your answer in the inbox, where Claude Code alone would refuse the call at once. A plan
-  review or permission ask you dismiss gives no decision, so the terminal's prompt decides.
+- **With no terminal (`claude -p`)**, a permission prompt waits for your answer in the inbox, where Claude
+  Code alone would refuse the call at once. A plan review or permission ask you dismiss gives no
+  decision, so the terminal's prompt decides.
 
 ## When the connection drops
 
@@ -188,21 +185,18 @@ The plugin keeps waiting for your answer to a plan or a permission prompt, howev
 - **Where it can't pause.** The pause is a command, `sleep` or PowerShell. On a machine with neither, it
   uses Claude Code's clock for six seconds in all, then leaves the prompt to the terminal.
 
-**Who asks.** Exactly one of the two asks for each prompt: the plugin's mod, or its own hook in
-`hooks.json`. The mod runs on Claude Code's `classic.PermissionRequest` event. It asks only once it has
-held back the hook's call. The hook asks instead, with no reconnecting, in these cases:
+**Who asks.** The plugin's mod alone asks Loopback, on Claude Code's `classic.PermissionRequest` event. It
+asks the server the plugin brings, and looks whose server it is before each call. Your prompts stay in
+the terminal in these cases:
 
-- **Managed settings enable the plugin.** The mod can't hold back the hook there, so it leaves the
-  asking to it. The plugin then works as 0.8.4 did.
-- **Managed settings load only managed mods (`allowManagedModsOnly`), and you enabled the plugin
-  yourself.** Claude Code skips the mod. With `allowManagedHooksOnly`, it runs neither, and prompts stay
-  in the terminal.
-- **The hook's call doesn't reach the mod within a second.** This happens when Loopback is reconnecting
-  as the prompt appears, when another hook beneath the mod is slow, or on a very busy machine. That one
-  prompt is asked once, without reconnecting.
-- **You added a server named `loopback` yourself**, in place of the plugin's.
-- **The mod's own call doesn't reach Loopback.** Loopback isn't connected, or the server is older and hides
-  these tools from a mod.
+- **Loopback isn't connected, or you aren't signed in.** The mod says so in one line, once in a session.
+- **Another server has the plugin's server's name, or a project's has its address.** The mod asks it
+  nothing and says so once, and where it has the name, the mod refuses the agent its tools.
+- **Claude Code doesn't say which servers the session has.** The mod says so once.
+- **You added a server of Loopback's yourself**, in place of the plugin's. It still hears what you
+  answered in the terminal, and Loopback's agent tools still work there.
+- **Claude Code skips the mod**, as with `disableAllHooks`, or where managed settings load only managed
+  mods (`allowManagedModsOnly`) and you enabled the plugin yourself.
 
 **Your other hooks still run.** Your own PermissionRequest hooks, your project's and other plugins' run
 as they would without the mod:
@@ -221,11 +215,11 @@ answer you give there does nothing: a Deny doesn't stop a command you allowed.
 The [plugin README](../plugin/README.md#what-it-sends-loopback) lists each call and its fields. In Claude Code's
 own terms:
 
-- `plan` is `${tool_input.plan}`, and `${tool_response.plan}` once it has gone ahead; `planFile` is
-  `${tool_input.planFilePath}`; `tool` is `${tool_name}`; and `input` is `${tool_input}`. The mod reads
-  the same values from the event, and adds `promptId`.
-- `session` is `${session_id}`, and `agent` is `${agent_id}`, empty for the main agent.
-- `cwd` is `${cwd}`.
+- `plan` is the event's `tool_input.plan`, and `tool_response.plan` once it has gone ahead; `planFile` is
+  `tool_input.planFilePath`; `tool` is `tool_name`; and `input` is `tool_input` as JSON. `promptId` is the
+  mod's own.
+- `session` is `session_id`, and `agent` is `agent_id`, empty for the main agent.
+- `cwd` is `cwd`.
 - A plan review's answer names the file as the call's own `planFile`, never one stored with the ask.
 - A sharee is view-only on a hook's ask: someone a permission prompt or a plan is shared with who
   answers it is refused with 403 `ask.denied`. The owner keeps answering.
@@ -234,8 +228,7 @@ own terms:
 
 An agent names its own asks' project as Loopback's instructions say: the folder the session's
 repository is checked out in, the main checkout's from a worktree, or the working directory's outside
-a repository. A hook can't name its call's project that way, as Claude Code fills a hook's call in
-from the event alone, and its `cwd` moves wherever the agent's shell goes. So the mod works the
+a repository. A prompt's event doesn't name the project, and its `cwd` moves wherever the agent's shell goes. So the mod works the
 project out by the same rule from where the session started, which a shell's `cd` doesn't move (a
 `/cd` does), and tells Loopback once, through `session_project`, before the first call that is put to
 you. A plan review, a permission prompt and a blocked call's update then appear under the agent's own
@@ -258,7 +251,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
 The plugin imports nothing of Loopback's. Its tests check it against the server it talks to: every
-hook's input against the contract's schemas, and the matchers against the server's agent tools
+call's input against the contract's schemas, and the matchers against the server's agent tools
 (`pnpm hooks:sync` writes them into `plugin/hooks/hooks.json`). The server release they read is
 installed from npm at the exact version `package.json` names, and `test/release.test.ts` holds the
 install to that release's pin, so it fails when the install isn't the release published. Self-host
@@ -267,13 +260,7 @@ against a release before npm had it locks checksums npm's tarballs don't have:
 `node scripts/refresh-checksums.ts` takes them again from npm and refuses any other change to the
 lockfile.
 
-**What the hooks rely on.** The `mcp_tool` hooks pass a call's whole input as `${tool_input}`, an
-object, and a plan's file as `${tool_input.planFilePath}`. Both work on Claude Code 2.1.330, but Claude Code's docs describe substitution only for a leaf value. The cases in
-`test/hooks.test.ts` that send real inputs through `hooks.json` are the tripwire: a Claude Code that
-changes either breaks them.
-
 `pnpm test` checks the server the plugin brings, its name and its `mcp_url` option, and runs each hook
 as Claude Code does, with the event's JSON on stdin, in real repositories and worktrees. It reads
-`plugin/hooks/hooks.json` as Claude Code matches it, to check which tools each permission hook covers
-and how long each hook waits on Loopback. The mod's hooks run over a stand-in for Claude Code,
+`plugin/hooks/hooks.json` as Claude Code matches it, to check which tools are allowed without asking. The mod's hooks run over a stand-in for Claude Code,
 through every way Loopback can answer, refuse, fail or hang.

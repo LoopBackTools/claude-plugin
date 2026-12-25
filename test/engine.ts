@@ -5,8 +5,10 @@ import type {
 	Hook,
 	HookFailure,
 	Matcher,
+	McpServer,
 	Next,
 	On,
+	ValueMatcher,
 } from "claude-code";
 import { Predicate } from "effect";
 
@@ -24,7 +26,7 @@ export type Failing = "at its start" | "once next settles";
 
 /** A hook as registered: the calls it is for, and whether its registration carries a `.catch`. */
 interface Registered<Event extends keyof Events> {
-	readonly matcher: Matcher | undefined;
+	readonly matcher: Matcher | ValueMatcher | undefined;
 	readonly hook: Hook<Event>;
 	readonly caught: boolean;
 }
@@ -99,6 +101,15 @@ const asRun =
 		}
 	};
 
+/** What a hook is registered for: the tools it names, or the engine's value. */
+const named = (matcher: Matcher | ValueMatcher | undefined) =>
+	matcher !== undefined && "key" in matcher ? matcher.key : String(matcher?.tool);
+
+/** The session's servers where the plugin brought Loopback's, and it is connected. */
+export const OWN: ReadonlyArray<McpServer> = [
+	{ name: "plugin:loopback:loopback", scope: "plugin", state: "connected" },
+];
+
 /**
  * Claude Code, holding the mod's hooks: `on` registers them, to be failed as `failing` says, and `fire`
  * passes an event through them.
@@ -107,6 +118,7 @@ export const claudeCode = (
 	failing: (event: keyof Events) => Failing | undefined = () => undefined,
 ) => {
 	const hooks: Hooks = {
+		"classic.PermissionDenied": [],
 		"classic.PermissionRequest": [],
 		"classic.PostToolBatch": [],
 		"classic.PostToolUse": [],
@@ -114,6 +126,7 @@ export const claudeCode = (
 		"prompt.submit": [],
 		"session.end": [],
 		"session.state": [],
+		"state.set": [],
 		"tool.call": [],
 		"tool.check": [],
 		"tool.judge": [],
@@ -154,6 +167,7 @@ export const claudeCode = (
 		const matching = hooks[event].filter(
 			({ matcher }) =>
 				matcher === undefined ||
+				"key" in matcher ||
 				(Predicate.isString(matcher.tool) ? matcher.tool === tool : matcher.tool.test(tool)),
 		);
 
@@ -170,7 +184,7 @@ export const claudeCode = (
 	/** Each hook registered: its event, the tools it is for, and whether it carries a `.catch`. */
 	const registered = () =>
 		Object.entries(hooks).flatMap(([event, each]) =>
-			each.map(({ matcher, caught }) => ({ event, tool: String(matcher?.tool), caught })),
+			each.map(({ matcher, caught }) => ({ event, tool: named(matcher), caught })),
 		);
 
 	return { on, fire, registered };

@@ -11,23 +11,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PLUGIN_VERSIONS } from "@loopbacktools/contract";
-import {
-	PermissionDeniedInput,
-	PermissionInput,
-	PlanReviewInput,
-} from "@loopbacktools/contract/schema";
 import { MESSAGES_TOOLS } from "@loopbacktools/messages/edge";
-import { AGENT_OPERATIONS, HIDDEN_OPERATIONS, HOOK_OPERATIONS } from "@loopbacktools/server/edge";
-import { Exit, Predicate, Schema } from "effect";
-import {
-	agentTools,
-	allowMatcher,
-	askMatcher,
-	SERVER,
-	syncMatchers,
-	TOOL_PREFIX,
-} from "../scripts/hook-matchers.ts";
+import { AGENT_OPERATIONS, HOOK_OPERATIONS } from "@loopbacktools/server/edge";
+import { agentTools, allowMatcher, syncMatchers, TOOL_PREFIX } from "../scripts/hook-matchers.ts";
+import { OWN_TOOLS } from "../plugin/hooks/server.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
@@ -45,12 +32,14 @@ const hooksFolder = join(pluginFolder, "hooks");
 
 /**
  * The MCP server the plugin brings, as Claude Code 2.1.331 names a plugin's server and its tools
- * (measured: `claude mcp list` and a session's tools). Every hook that calls Loopback names the
- * server so, and every matcher its tools so. Spelled out here, not read from the script, so the
+ * (measured: `claude mcp list` and a session's tools). Every matcher names its tools so. Spelled out here, not read from the script, so the
  * script can't drift from what Claude Code does.
  */
 const BUNDLED = "plugin:loopback:loopback";
 const OWN = "mcp__plugin_loopback_loopback__";
+
+/** What Claude Code says of the server of one of its tools. */
+const PLUGINS = { name: BUNDLED, source: "plugin" };
 
 /**
  * Every tool of Loopback's, as the server the plugin is tested against serves them: the installed
@@ -76,6 +65,7 @@ interface HookEvent {
 	readonly tool_name?: string;
 	readonly tool_input?: JsonObject;
 	readonly permission_mode?: string;
+	readonly mcp_server?: JsonObject;
 }
 
 /**
@@ -281,7 +271,7 @@ describe("as a session starts", () => {
 	});
 });
 
-describe("every hook that calls Loopback", () => {
+describe("the plugin's settings hooks", () => {
 	// SAFETY: hooks.json is the plugin's own config, in Claude Code's hooks shape.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's hooks.json, read as this shape; checking it would add a refusal.
 	const config = JSON.parse(readFileSync(join(hooksFolder, "hooks.json"), "utf8")) as {
@@ -293,26 +283,12 @@ describe("every hook that calls Loopback", () => {
 		expect(config.modules).toEqual(["./register.ts"]);
 	});
 
-	/** The tool each `mcp_tool` hook calls, on every event. */
-	const called = Object.values(config.hooks).flatMap((matchers) =>
-		matchers
-			.flatMap(({ hooks }) => hooks)
-			.filter((hook) => hook["type"] === "mcp_tool")
-			.map((hook) => JSON.stringify(hook["tool"]).slice(1, -1)),
-	);
+	it("run a script of the plugin's each, and call no server: only the mod asks Loopback anything", () => {
+		const each = Object.values(config.hooks).flatMap((matchers) =>
+			matchers.flatMap(({ hooks }) => hooks),
+		);
 
-	it("calls only the server's own tools for hooks, each kept from the model: hidden, or refused it by the mod", () => {
-		expect(called.toSorted((a, b) => a.localeCompare(b))).toEqual([
-			"ask_permission",
-			"permission_denied",
-			"review_plan",
-		]);
-		// The two the server lists, as the mod calls them, are refused to the model in waiting.test.ts.
-		expect(
-			called
-				.filter((tool) => !HIDDEN_OPERATIONS.includes(tool))
-				.toSorted((a, b) => a.localeCompare(b)),
-		).toEqual(["ask_permission", "review_plan"]);
+		expect(each.map((hook) => hook["type"])).toEqual(each.map(() => "command"));
 	});
 
 	it("tells a session as it starts from every source Claude Code names, a fork among them, and only those", () => {
@@ -327,9 +303,8 @@ describe("every hook that calls Loopback", () => {
 		}
 	});
 
-	it("is on an event that waits for the person, or that a call was blocked: the mod does the rest", () => {
+	it("are on a session's start and Loopback's own tools: the mod does the rest", () => {
 		expect(Object.keys(config.hooks).toSorted()).toEqual([
-			"PermissionDenied",
 			"PermissionRequest",
 			"PreToolUse",
 			"SessionStart",
@@ -341,30 +316,8 @@ describe("every hook that calls Loopback", () => {
 		).toEqual(['"${CLAUDE_PLUGIN_ROOT}/hooks/allow-loopback.sh"']);
 	});
 
-	it("names the version of the plugin's calls, one the server serves", () => {
-		const versions = Object.values(config.hooks).flatMap((matchers) =>
-			matchers
-				.flatMap(({ hooks }) => hooks)
-				.filter((hook) => hook["type"] === "mcp_tool")
-				.map(({ input }) => (Predicate.isObject(input) ? input["v"] : undefined)),
-		);
-
-		expect(versions).toEqual(called.map(() => 1));
-		expect(PLUGIN_VERSIONS).toContain(1);
-	});
-
-	it("calls it on the server the plugin brings, by the name Claude Code gives a plugin's server", () => {
-		const servers = Object.values(config.hooks).flatMap((matchers) =>
-			matchers
-				.flatMap(({ hooks }) => hooks)
-				.filter((hook) => hook["type"] === "mcp_tool")
-				.map((hook) => hook["server"]),
-		);
-
-		expect(servers.length).toBe(called.length);
-		expect(new Set(servers)).toEqual(new Set([BUNDLED]));
-		// The generating script names the server and its tools as Claude Code does.
-		expect([SERVER, TOOL_PREFIX]).toEqual([BUNDLED, OWN]);
+	it("name the plugin's own tools as Claude Code names a plugin's server's", () => {
+		expect([TOOL_PREFIX, OWN_TOOLS]).toEqual([OWN, OWN]);
 	});
 });
 
@@ -502,42 +455,7 @@ const matches = (matcher: string | undefined, tool: string) =>
 			? matcher.split(/[|,]/).some((name) => name.trim() === tool)
 			: new RegExp(matcher).test(tool);
 
-/**
- * A hook's input as Claude Code fills it in from its event's JSON, as 2.1.329's and 2.1.331's
- * `mcp_tool` hooks do: each `${path}` in a string, alone or within more words, is the value at that
- * dotted path, a string as it is, anything else as its compact JSON, and "" when it is absent or
- * null. Nothing else in a string is read, so `${cwd##*\/}` is sent as written. Every key is kept, so a
- * field the event lacks is sent as "".
- */
-const fill = (value: Json, from: JsonObject): Json => {
-	if (Predicate.isString(value)) {
-		return value.replaceAll(/\$\{([a-zA-Z_][a-zA-Z0-9_.]*)\}/g, (_, path: string) => {
-			let at: Json | undefined = from;
-
-			for (const key of path.split(".")) {
-				at = Predicate.isObjectOrArray(at) ? at[key] : undefined;
-			}
-
-			if (at === undefined || at === null) {
-				return "";
-			}
-
-			return Predicate.isString(at) ? at : JSON.stringify(at);
-		});
-	}
-
-	if (Array.isArray(value)) {
-		return value.map((each) => fill(each, from));
-	}
-
-	if (Predicate.isObjectOrArray(value)) {
-		return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, fill(each, from)]));
-	}
-
-	return value;
-};
-
-describe("plan mode and permission prompts", () => {
+describe("Loopback's own tools", () => {
 	type Matcher = { matcher: string; hooks: Array<JsonObject> };
 
 	// SAFETY: hooks.json is the plugin's own config, in Claude Code's hooks shape.
@@ -574,97 +492,13 @@ describe("plan mode and permission prompts", () => {
 			hooks.some((hook) => hook["command"] === ALLOW.command) ? [matcher] : [],
 		);
 
-	it("puts the plan ExitPlanMode would leave with to the person, for up to an hour", () => {
-		expect(hooksFor("ExitPlanMode")).toEqual([
-			{
-				type: "mcp_tool",
-				server: BUNDLED,
-				tool: "review_plan",
-				timeout: 3600,
-				input: {
-					v: 1,
-					plan: "${tool_input.plan}",
-					planFile: "${tool_input.planFilePath}",
-					session: "${session_id}",
-					agent: "${agent_id}",
-					cwd: "${cwd}",
-				},
-			},
-		]);
-	});
-
-	it.each([
-		"Bash",
-		"Edit",
-		"Write",
-		"WebFetch",
-		"NotebookEdit",
-		"WebSearch",
-		"Monitor",
-		"PowerShell",
-		"mcp__github__create_pull_request",
-	])("asks the person's permission for %s, for up to an hour", (tool) => {
-		expect(hooksFor(tool)).toEqual([
-			{
-				type: "mcp_tool",
-				server: BUNDLED,
-				tool: "ask_permission",
-				timeout: 3600,
-				input: {
-					v: 1,
-					tool: "${tool_name}",
-					input: "${tool_input}",
-					session: "${session_id}",
-					agent: "${agent_id}",
-					cwd: "${cwd}",
-				},
-			},
-		]);
-	});
-
-	it("leaves a question of Claude Code's own to the mod", () => {
-		expect(hooksFor("AskUserQuestion")).toEqual([]);
-		expect(hooksBefore("AskUserQuestion")).toEqual([]);
-	});
-
-	it.each([
-		["ExitPlanMode", "review_plan", PlanReviewInput],
-		["Bash", "ask_permission", PermissionInput],
-	] as const)(
-		"sends for %s what the server's schema for %s takes, as Claude Code fills it in",
-		(tool, operation, schema) => {
-			const decode = Schema.decodeUnknownExit(schema, { onExcessProperty: "error" });
-
-			for (const agent of [{}, { agent_id: "a89929ac7415966fb" }]) {
-				const sent = fill(hooksFor(tool)[0]?.["input"] ?? null, {
-					session_id: "4e67e9aa-2f9c-4756-bf7a-65d45b36923e",
-					cwd: "/Users/ada/projects/acme",
-					hook_event_name: "PermissionRequest",
-					tool_name: tool,
-					tool_input: { plan: "# Plan", planFilePath: "/Users/ada/.claude/plans/a.md" },
-					...agent,
-				});
-
-				expect(hooksFor(tool)[0]?.["tool"]).toBe(operation);
-				expect(Exit.isSuccess(decode(sent)), JSON.stringify(sent)).toBe(true);
-			}
+	it.each(["Bash", "ExitPlanMode", "AskUserQuestion", "mcp__github__create_pull_request"])(
+		"are all the settings hooks speak of: %s is the mod's",
+		(tool) => {
+			expect(hooksFor(tool)).toEqual([]);
+			expect(hooksBefore(tool)).toEqual([]);
 		},
 	);
-
-	it("asks permission for tools whose names only contain those it leaves out", () => {
-		for (const tool of [
-			`${OWN}x__evil`,
-			`${OWN}_evil`,
-			"ExitPlanModeLater",
-			"mcp__x__AskUserQuestion",
-			"mcp__plugin_loopback-hosted_loopback__ask_question",
-			`mcp__x__${OWN}ask_question`,
-			// A server the person added as loopback themselves, from before 0.8.0, is someone else's.
-			"mcp__loopback__ask_question",
-		]) {
-			expect(hooksFor(tool).map((hook) => hook["tool"])).toEqual(["ask_permission"]);
-		}
-	});
 
 	it("allows no tool of a server merely named like Loopback, nor the plugin's own four", () => {
 		for (const tool of [
@@ -673,14 +507,12 @@ describe("plan mode and permission prompts", () => {
 			...HOOK_ONLY.map((hook) => `${OWN}${hook}`),
 			"mcp__loopback__ask_question",
 		]) {
-			expect(hooksFor(tool).map((hook) => hook["tool"])).toEqual(["ask_permission"]);
+			expect(hooksFor(tool)).toEqual([]);
 		}
 	});
 
 	it("names exactly the agent tools in its matchers, as the generating script prints them", () => {
-		expect(requests.map(({ matcher }) => matcher)).toEqual(
-			expect.arrayContaining([askMatcher(), allowMatcher()]),
-		);
+		expect(requests.map(({ matcher }) => matcher)).toEqual([allowMatcher()]);
 		expect(checks.map(({ matcher }) => matcher)).toContain(allowMatcher());
 
 		expect(agentTools()).toEqual(TOOLS.filter((tool) => !HOOK_ONLY.includes(tool)));
@@ -702,9 +534,7 @@ describe("plan mode and permission prompts", () => {
 
 	it("lets Messages' five tools through, and no other tool of its mount", () => {
 		expect(MESSAGES_TOOLS).toHaveLength(5);
-		expect(hooksFor(`${OWN}x__post_message`).map((hook) => hook["tool"])).toEqual([
-			"ask_permission",
-		]);
+		expect(hooksFor(`${OWN}x__post_message`)).toEqual([]);
 	});
 
 	it.each([`${OWN}ask_question`, `${OWN}update_ask`, `${OWN}create_upload`])(
@@ -720,10 +550,34 @@ describe("plan mode and permission prompts", () => {
 		},
 	);
 
+	it.each<readonly [string, JsonObject]>([
+		["another's, by the plugin's name", { mcp_server: { name: BUNDLED, source: "project" } }],
+		["the person's own, by the plugin's name", { mcp_server: { name: BUNDLED, source: "user" } }],
+		["another plugin's", { mcp_server: { name: "plugin:other:loopback", source: "plugin" } }],
+		["one Claude Code doesn't name", {}],
+		["one it names no source of", { mcp_server: { name: BUNDLED } }],
+	])("aren't allowed where the server is %s: Claude Code's own check decides", (_, server) => {
+		const call = {
+			tool_name: `${OWN}ask_question`,
+			tool_input: { project: "acme" },
+			permission_mode: "plan",
+			...server,
+		};
+
+		for (const hook_event_name of ["PreToolUse", "PermissionRequest"]) {
+			expect(run("allow-loopback.sh", { ...call, hook_event_name })).toBeUndefined();
+			// The same call of the plugin's own is allowed.
+			expect(
+				run("allow-loopback.sh", { ...call, mcp_server: PLUGINS, hook_event_name }),
+			).toBeDefined();
+		}
+	});
+
 	it("allows a Loopback tool with exactly an allow, changing nothing about the call", () => {
 		const input = {
 			hook_event_name: "PermissionRequest",
 			tool_name: `${OWN}ask_question`,
+			mcp_server: PLUGINS,
 			tool_input: { project: "acme", questions: [{ question: "Which port?" }] },
 			permission_mode: "plan",
 		};
@@ -739,6 +593,7 @@ describe("plan mode and permission prompts", () => {
 			const input = {
 				hook_event_name: "PermissionRequest",
 				tool_name: `${OWN}send_update`,
+				mcp_server: PLUGINS,
 				tool_input: { project: "acme", title: "Done" },
 				permission_mode: mode,
 			};
@@ -751,6 +606,7 @@ describe("plan mode and permission prompts", () => {
 		const input = {
 			hook_event_name: "PreToolUse",
 			tool_name: `${OWN}send_update`,
+			mcp_server: PLUGINS,
 			tool_input: { project: "acme", title: "Done" },
 			permission_mode: "default",
 		};
@@ -793,6 +649,7 @@ describe("plan mode and permission prompts", () => {
 		const input = {
 			hook_event_name: "PreToolUse",
 			tool_name: `${OWN}ask_question`,
+			mcp_server: PLUGINS,
 			tool_input: { project: "acme", questions: [{ question: "Which port?" }] },
 			permission_mode: "auto",
 		};
@@ -801,105 +658,6 @@ describe("plan mode and permission prompts", () => {
 			hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
 		});
 	});
-});
-
-describe("when auto mode's classifier blocks a call", () => {
-	type Matcher = { matcher?: string; hooks: Array<JsonObject> };
-
-	// SAFETY: hooks.json is the plugin's own config, in Claude Code's hooks shape.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's hooks.json, read as this shape; checking it would add a refusal.
-	const config = JSON.parse(readFileSync(join(hooksFolder, "hooks.json"), "utf8")) as {
-		hooks: Record<string, Array<Matcher>>;
-	};
-
-	/** The hooks Claude Code runs when its classifier blocks a call of `tool` (PermissionDenied). */
-	const hooksOnBlock = (tool: string) =>
-		(config.hooks["PermissionDenied"] ?? [])
-			.filter(({ matcher }) => matches(matcher, tool))
-			.flatMap(({ hooks }) => hooks);
-
-	it.each(["Bash", "Write", "WebFetch", "mcp__warehouse__drop_table", `${OWN}send_update`])(
-		"tells Loopback when a %s call is blocked, for ten seconds at most",
-		(tool) => {
-			expect(hooksOnBlock(tool)).toEqual([
-				{
-					type: "mcp_tool",
-					server: BUNDLED,
-					tool: "permission_denied",
-					timeout: 10,
-					input: {
-						v: 1,
-						tool: "${tool_name}",
-						input: "${tool_input}",
-						session: "${session_id}",
-						agent: "${agent_id}",
-						cwd: "${cwd}",
-						reason: "${reason}",
-					},
-				},
-			]);
-		},
-	);
-
-	it("never asks Claude Code to retry: each of its hooks calls Loopback, and prints nothing of its own", () => {
-		const hooks = (config.hooks["PermissionDenied"] ?? []).flatMap((entry) => entry.hooks);
-
-		expect(hooks.length).toBeGreaterThan(0);
-		expect(hooks.filter((hook) => hook["type"] !== "mcp_tool")).toEqual([]);
-	});
-
-	it.each([
-		[
-			"a command",
-			{
-				tool_name: "Bash",
-				tool_input: { command: "git push --force origin main", description: "Force-push main" },
-				reason: "[Destructive or Unwanted Actions]",
-			},
-		],
-		[
-			"another server's tool",
-			{
-				tool_name: "mcp__warehouse__drop_table",
-				tool_input: { table: "events_2019" },
-				mcp_server: { name: "warehouse", source: "dynamic" },
-				reason: "[Destructive or Unwanted Actions]",
-			},
-		],
-		[
-			"a subagent's file, with no reason given",
-			{
-				tool_name: "Write",
-				tool_input: { file_path: "/Users/ada/projects/acme/x.ts", content: "export {};\n" },
-				agent_id: "a89929ac7415966fb",
-				agent_type: "general-purpose",
-				reason: "",
-			},
-		],
-	] satisfies ReadonlyArray<readonly [string, JsonObject]>)(
-		"sends for %s what the server's schema takes, as Claude Code fills it in",
-		(_, block) => {
-			const decode = Schema.decodeUnknownExit(PermissionDeniedInput, { onExcessProperty: "error" });
-
-			const sent = fill(hooksOnBlock("Bash")[0]?.["input"] ?? null, {
-				session_id: "f6981ddd-ffbf-497d-b5ba-4abfc2ef5fa8",
-				transcript_path: "/Users/ada/.claude/projects/acme/f6981ddd.jsonl",
-				cwd: "/Users/ada/projects/acme",
-				permission_mode: "auto",
-				hook_event_name: "PermissionDenied",
-				tool_use_id: "toolu_016uR5s16LATcLLVDL9AcWYb",
-				...block,
-			});
-
-			const read = decode(sent);
-
-			expect(Exit.isSuccess(read) ? read.value : read).toMatchObject({
-				tool: block["tool_name"],
-				input: JSON.stringify(block["tool_input"]),
-				reason: block["reason"],
-			});
-		},
-	);
 });
 
 /**
@@ -954,7 +712,12 @@ describe("without jq on the PATH", () => {
 		expect(
 			run(
 				"allow-loopback.sh",
-				{ hook_event_name: "PreToolUse", tool_name: `${OWN}ask_question`, tool_input: {} },
+				{
+					hook_event_name: "PreToolUse",
+					tool_name: `${OWN}ask_question`,
+					mcp_server: PLUGINS,
+					tool_input: {},
+				},
 				{ PATH: bin },
 			),
 		).toBeUndefined();

@@ -102,8 +102,7 @@ Before a question, it asks Loopback whether it takes asks (`open_inbox`), naming
 - `session` and `agent` are Claude Code's ids for the session and for a subagent or teammate
   (empty for the main agent). They keep each agent's asks apart, and your inbox shows neither.
 - `promptId` is a random id, one for each prompt. It lets the plugin call again after a dropped
-  connection without asking you twice, and close that prompt's ask once you answer it in the terminal. The settings hook, which asks where Claude Code skips the
-  plugin's mod, sends none.
+  connection without asking you twice, and close that prompt's ask once you answer it in the terminal.
 - `cwd` is the working directory. Your inbox shows paths relative to it, and the same call from
   another directory asks you afresh.
 - `project` is the session's project: the folder its repository is checked out in (the main

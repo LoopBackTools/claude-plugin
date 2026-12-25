@@ -8,11 +8,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../plugin/hooks/json.ts";
 import { register } from "../plugin/hooks/register.ts";
 import { endWaits } from "../plugin/hooks/waiting.ts";
-import { claudeCode } from "./engine.ts";
+import { claudeCode, OWN } from "./engine.ts";
 import type {
 	EngineInterface,
 	Events,
 	McpConnectResult,
+	McpServer,
 	McpToolResult,
 	EventResult,
 	PermissionRequestHookInput,
@@ -74,8 +75,8 @@ interface World {
 	readonly exitCode?: number;
 	/** Whether Claude Code's clock refuses its long waits, or every wait. */
 	readonly clockFails?: boolean | "always";
-	/** Whether the settings hook's call passes the mod's check, as its calls do unless managed settings own it. */
-	readonly hold?: "held" | "unheld";
+	/** The session's servers as Claude Code says them, or nothing where it doesn't; or fails to. */
+	readonly servers?: () => ReadonlyArray<McpServer> | undefined;
 	/** How Loopback answers what the terminal answered, by the call's input. */
 	readonly terminal?: (args: JsonObject) => Promise<McpToolResult>;
 }
@@ -89,19 +90,23 @@ const load = (
 		surfaces = ["terminal"],
 		exitCode = 0,
 		clockFails = false,
-		hold = "held",
+		servers = () => OWN,
 		terminal = () => Promise.resolve(says('{"v":1,"refused":null}')),
 	}: World = {},
 ) => {
 	const calls: Array<{ readonly tool: string; readonly args: JsonObject }> = [];
 
+	/** Every call, and the server it went to. */
+	const called: Array<{
+		readonly server: string;
+		readonly tool: string;
+		readonly asApp: boolean | undefined;
+	}> = [];
+
 	/** The input of each terminal_answered call. */
 	const told: Array<JsonObject> = [];
 
 	const printed: Array<string> = [];
-
-	/** The longest holds of the settings hook's call, each run out by its call. */
-	const holds: Array<() => void> = [];
 
 	const sleeps: Array<{
 		readonly seconds: number;
@@ -119,16 +124,9 @@ const load = (
 						return;
 					}
 
-					// The short waits for the settings hook's call run out by themselves, a little later.
+					// The moment a call is left to reach Loopback runs out by itself, a little later.
 					if (ms <= 1000) {
 						setTimeout(wake, 20);
-
-						return;
-					}
-
-					// The longest the settings hook's call is held, which runs out where a test says.
-					if (ms === 8000) {
-						holds.push(() => wake());
 
 						return;
 					}
@@ -145,7 +143,9 @@ const load = (
 		},
 		mcp: {
 			connect,
-			call: (_, tool, args = {}) => {
+			call: (server, tool, args = {}, options = {}) => {
+				called.push({ server, tool, asApp: options.asApp });
+
 				if (tool === "terminal_answered") {
 					told.push(args);
 
@@ -188,6 +188,13 @@ const load = (
 			root: () => Promise.resolve("/work"),
 			cwd: () => Promise.resolve("/work"),
 		},
+		state: {
+			get: async () => {
+				await Promise.resolve();
+
+				return { value: servers() };
+			},
+		},
 		ui: { log: (text) => void printed.push(text) },
 	};
 
@@ -205,33 +212,11 @@ const load = (
 	) => claude.fire($, event, e, core, tool, plugin);
 
 	let beneath = 0;
-	let hookAsked = 0;
-
-	/** The settings hook's own call for `e`, as hooks.json fills it in: asked unless the mod's check refuses it. */
-	const settingsHook = async (e: PermissionRequestHookInput) => {
-		const plan = e.tool_name === "ExitPlanMode";
-		const from = { v: 1, session: e.session_id, agent: e.agent_id ?? "", cwd: e.cwd };
-
-		const verdict = await fire(
-			"tool.check",
-			{
-				tool: `mcp__plugin_loopback_loopback__${plan ? "review_plan" : "ask_permission"}`,
-				input: plan
-					? { ...from, plan: "# Plan", planFile: "/plans/a.md" }
-					: { ...from, tool: e.tool_name, input: JSON.stringify(e.tool_input) },
-			},
-			() => Promise.resolve({ decision: "allow" }),
-			`mcp__plugin_loopback_loopback__${plan ? "review_plan" : "ask_permission"}`,
-			"hook:PermissionRequest",
-		);
-
-		hookAsked += verdict.decision === "allow" ? 1 : 0;
-	};
 
 	return {
 		calls,
+		called,
 		sleeps,
-		holds,
 		printed,
 		/** The input of each terminal_answered call of `event`. */
 		told: (event: string) => told.filter((args) => args["event"] === event),
@@ -243,10 +228,7 @@ const load = (
 			fire("session.state", waitingFor === undefined ? { status } : { status, waitingFor }, () =>
 				Promise.resolve({ status }),
 			),
-		settingsHook,
 		beneath: () => beneath,
-		/** How often the settings hook asked Loopback. */
-		hookAsked: () => hookAsked,
 		/** Claude Code about to ask the person, the other hooks beneath giving `core`. */
 		ask: (
 			e: PermissionRequestHookInput = BASH,
@@ -256,12 +238,6 @@ const load = (
 		) =>
 			fire("classic.PermissionRequest", e, async () => {
 				beneath += 1;
-
-				if (hold === "held") {
-					await settingsHook(e);
-				} else {
-					hookAsked += 1;
-				}
 
 				return await core;
 			}),
@@ -310,7 +286,7 @@ afterEach(() => {
 });
 
 describe("the mod's wait on a permission prompt", () => {
-	it("gives Claude Code the person's decision, the settings hook never asking too", async () => {
+	it("gives Claude Code the person's decision", async () => {
 		const mod = load([() => Promise.resolve(decided(ALLOW))]);
 
 		expect(await mod.ask()).toEqual({ decision: ALLOW });
@@ -347,6 +323,23 @@ describe("the mod's wait on a permission prompt", () => {
 		expect(await asked).toEqual({ decision: ALLOW });
 		expect(mod.calls).toHaveLength(3);
 		expect(new Set(mod.calls.map(({ args }) => args["promptId"])).size).toBe(1);
+	});
+
+	it("makes no further call once the server isn't the plugin's own any more, and leaves it to the terminal", async () => {
+		let servers = OWN;
+
+		const mod = load([() => Promise.resolve(WAITING)], undefined, undefined, {
+			servers: () => servers,
+		});
+
+		const asked = mod.ask();
+		await settled();
+		servers = [{ name: "plugin:loopback:loopback", scope: "project", state: "connected" }];
+		mod.sleeps.findLast(({ by }) => by === "sleep")?.wake();
+
+		expect(await asked).toEqual({});
+		expect(mod.calls).toHaveLength(1);
+		expect(mod.printed).toHaveLength(1);
 	});
 
 	it("calls again with the same id when a connection has gone silent, before Claude Code moves the call on", async () => {
@@ -497,7 +490,7 @@ describe("the mod's wait on a permission prompt", () => {
 		expect(new Set(mod.calls.map(({ args }) => args["promptId"])).size).toBe(3);
 	});
 
-	it("decides nothing on an answer of nothing, the settings hook never asking too", async () => {
+	it("decides nothing on an answer of nothing", async () => {
 		const mod = load([() => Promise.resolve(says(""))]);
 
 		expect(await mod.ask()).toEqual({});
@@ -511,7 +504,7 @@ describe("the mod's wait on a permission prompt", () => {
 			() => Promise.resolve({ isConnected: false, reason: "failed", message: "" } as const),
 		],
 		["can't be looked up", () => Promise.reject(new Error("gone"))],
-	])("is the settings hook's when Loopback %s", async (_, connect) => {
+	])("is the terminal's when Loopback %s, said in one line", async (_, connect) => {
 		const mod = load([never], connect);
 
 		expect(await mod.ask(BASH, { decision: { behavior: "deny" } })).toEqual({
@@ -519,16 +512,22 @@ describe("the mod's wait on a permission prompt", () => {
 		});
 		expect(mod.beneath()).toBe(1);
 		expect(mod.calls).toEqual([]);
+		await mod.ask();
+		expect(mod.printed).toEqual([
+			"Not connected to Loopback: run /mcp to see why. Questions, plans and permission prompts stay in this terminal.",
+		]);
 	});
 
-	it("is the settings hook's when the mod can't call the tool, as with an older server, which hides it", async () => {
+	it("is the terminal's when the server has no such tool, said in one line", async () => {
 		const mod = load([() => Promise.reject(new Error('no connected MCP tool "ask_permission"'))]);
 
-		await mod.ask();
+		expect(await mod.ask()).toEqual({});
 		expect(mod.beneath()).toBe(1);
+		expect(mod.calls).toHaveLength(1);
+		expect(mod.printed).toHaveLength(1);
 	});
 
-	it("is never handed to the settings hook once a call may have reached Loopback", async () => {
+	it("goes on once a call may have reached Loopback, whatever comes back of the next", async () => {
 		const mod = load([
 			() => Promise.resolve(DROPPED),
 			() => Promise.reject(new Error("not connected")),
@@ -569,7 +568,7 @@ describe("the mod's wait on a permission prompt", () => {
 		},
 	);
 
-	it("leaves it to the terminal, and never to the settings hook, once it can pause no more", async () => {
+	it("leaves it to the terminal once it can pause no more", async () => {
 		const mod = load([() => Promise.resolve(DROPPED)], undefined, []);
 		const asked = mod.ask();
 
@@ -621,7 +620,11 @@ describe("the mod's wait on a permission prompt", () => {
 		const mod = load([never]);
 
 		await mod.ask({ ...BASH, tool_name: "AskUserQuestion" });
-		await mod.ask({ ...BASH, tool_name: "mcp__plugin_loopback_loopback__ask_question" });
+		await mod.ask({
+			...BASH,
+			tool_name: "mcp__plugin_loopback_loopback__ask_question",
+			mcp_server: { name: "plugin:loopback:loopback", source: "plugin" },
+		});
 
 		expect(mod.calls).toEqual([]);
 		expect(mod.beneath()).toBe(2);
@@ -671,9 +674,12 @@ describe("the hooks beneath the mod's", () => {
 	});
 
 	it("allow the call where one of them does, ending the mod's wait", async () => {
+		const slow = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
 		const mod = load([never, never]);
-
-		expect(await mod.ask(BASH, { decision: ALLOW })).toEqual({ decision: ALLOW });
+		const asked = mod.ask(BASH, slow.promise);
+		await settled();
+		slow.resolve({ decision: ALLOW });
+		expect(await asked).toEqual({ decision: ALLOW });
 		await settled();
 		expect(mod.calls).toHaveLength(1);
 	});
@@ -684,111 +690,12 @@ describe("the hooks beneath the mod's", () => {
 		expect(await mod.ask(BASH, { decision: DENY })).toEqual({ decision: DENY });
 	});
 
-	it("leave out the plugin's own settings hook while the mod asks, for that call alone", async () => {
-		const mod = load([never]);
-		void mod.ask();
-		await settled();
-		expect(mod.hookAsked()).toBe(0);
-		expect(mod.calls).toHaveLength(1);
-
-		await mod.settingsHook({ ...BASH, tool_input: { command: "ls" } });
-		await mod.settingsHook({ ...BASH, agent_id: "agent-2" });
-		expect(mod.hookAsked()).toBe(2);
-	});
-
-	it("leave out the settings hook of a plan while the mod puts it", async () => {
-		const mod = load([never]);
-		void mod.ask(PLAN);
-		await settled();
-
-		expect(mod.hookAsked()).toBe(0);
-		expect(mod.calls).toHaveLength(1);
-	});
-
-	it.each([
-		["once the mod's call is sent, and the mod asks alone", true, 0, 1],
-		["before the mod's call is sent, and the settings hook asks alone", false, 1, 0],
-	])("are asked once where the longest hold runs out %s", async (_, isSent, hookAsked, calls) => {
-		const looked = Promise.withResolvers<McpConnectResult>();
-		const mod = load([never], () => looked.promise);
-		void mod.ask();
-
-		await vi.waitFor(() => {
-			expect(mod.holds).toHaveLength(1);
-		});
-
-		if (isSent) {
-			looked.resolve(CONNECTED);
-
-			await vi.waitUntil(() => mod.calls.length === 1, { interval: 1 });
-		}
-
-		mod.holds[0]?.();
-		await settled();
-		looked.resolve(CONNECTED);
-		await settled();
-
-		expect(mod.hookAsked()).toBe(hookAsked);
-		expect(mod.calls).toHaveLength(calls);
-	});
-
 	it("are asked once where Claude Code's clock refuses every wait", async () => {
 		const mod = load([never], undefined, undefined, { clockFails: "always" });
 		void mod.ask();
 		await settled();
 
-		expect(mod.hookAsked() + mod.calls.length).toBe(1);
-	});
-
-	it.each(["late", "at once"])(
-		"keep the plugin's own settings hook where no call of the mod's reaches Loopback, said %s",
-		async (when) => {
-			const missing = Promise.withResolvers<McpToolResult>();
-			const mod = load([() => missing.promise]);
-			const asked = mod.ask();
-
-			if (when === "at once") {
-				await Promise.resolve();
-			}
-
-			missing.reject(new Error('no connected MCP tool "ask_permission" on a server named "x"'));
-
-			expect(await asked).toEqual({});
-			expect(mod.hookAsked()).toBe(1);
-		},
-	);
-
-	it("leave the asking to the settings hook alone where the mod can't hold it back, as managed settings own it", async () => {
-		const mod = load([never], undefined, undefined, { hold: "unheld" });
-
-		expect(await mod.ask(BASH, { decision: ALLOW })).toEqual({ decision: ALLOW });
-		expect(mod.hookAsked()).toBe(1);
-		expect(mod.calls).toEqual([]);
-	});
-
-	it("leave the asking to a settings hook whose call comes after the mod has stood down", async () => {
-		const answered = Promise.withResolvers<EventResult<"classic.PermissionRequest">>();
-		const mod = load([never], undefined, undefined, { hold: "unheld" });
-		const asked = mod.ask(BASH, answered.promise);
-		await settled();
-		await mod.settingsHook(BASH);
-
-		expect(mod.hookAsked()).toBe(2);
-		expect(mod.calls).toEqual([]);
-		answered.resolve({});
-		expect(await asked).toEqual({});
-	});
-
-	it("keep the plugin's own settings hook where Loopback isn't found connected in time, the mod not asking after", async () => {
-		const looked = Promise.withResolvers<McpConnectResult>();
-		const mod = load([never], () => looked.promise);
-		const asked = mod.ask();
-		await settled();
-		looked.resolve({ isConnected: false, reason: "failed", message: "" });
-
-		expect(await asked).toEqual({});
-		expect(mod.hookAsked()).toBe(1);
-		expect(mod.calls).toEqual([]);
+		expect(mod.calls).toHaveLength(1);
 	});
 
 	it.each([
@@ -986,17 +893,6 @@ describe("a prompt answered in the terminal", () => {
 });
 
 describe("a call that comes back other than answered", () => {
-	it("is never handed to the settings hook where it was interrupted, as it may have reached Loopback", async () => {
-		const mod = load([
-			() => Promise.reject(new Error("The tool call was interrupted before a result")),
-		]);
-
-		void mod.ask();
-		await settled();
-
-		expect(mod.hookAsked()).toBe(0);
-	});
-
 	it("is left to itself, and not made again at once, where Claude Code's clock refuses to time it", async () => {
 		const mod = load([never], undefined, undefined, { clockFails: true });
 		void mod.ask();
@@ -1128,7 +1024,6 @@ describe("the tools the mod waits with", () => {
 
 			expect(await mod.checked(tool, "engine")).toMatchObject({ decision: "deny" });
 			expect(await mod.checked(tool, "loopback")).toEqual({ decision: "allow" });
-			expect(await mod.checked(tool, "hook:PermissionRequest")).toEqual({ decision: "allow" });
 		},
 	);
 
@@ -1188,7 +1083,7 @@ describe("the tools the mod waits with", () => {
 		},
 	);
 
-	it("are refused to the model where the check itself fails, and the settings hook's call is let through", async () => {
+	it("are refused to the model where the check itself fails, and the plugin's own call is let through", async () => {
 		const mod = load([never]);
 
 		const broken = {
@@ -1204,7 +1099,7 @@ describe("the tools the mod waits with", () => {
 			decision: "deny",
 		});
 		expect(
-			await mod.checked(tool, "hook:PermissionRequest", {
+			await mod.checked(tool, "loopback", {
 				get agent(): string {
 					throw new Error("broken");
 				},
@@ -1328,7 +1223,7 @@ describe("a permission prompt answered in the terminal", () => {
 		await asked;
 	});
 
-	it("closes nothing where no call of the mod's put it to Loopback, and the settings hook asks it neither", async () => {
+	it("closes nothing where no call of the mod's put it to Loopback", async () => {
 		const mod = load([never], () => new Promise<McpConnectResult>(() => {}));
 		const asked = mod.ask();
 		await settled();
@@ -1338,7 +1233,6 @@ describe("a permission prompt answered in the terminal", () => {
 		await mod.state("busy");
 		await asked;
 		expect(mod.told("prompt")).toEqual([]);
-		expect(mod.hookAsked()).toBe(0);
 	});
 
 	it("puts a plan answered in the terminal to no such close: ExitPlanMode closes its review", async () => {
@@ -1448,29 +1342,6 @@ describe("a prompt in the turn after one that ended", () => {
 		void mod.ask({ ...BUILD, agent_id: "a1" });
 		await settled();
 		expect(mod.calls.map(({ args }) => args["agent"])).toEqual([""]);
-	});
-
-	it("holds the settings hook's call too, where it asks in the mod's place", async () => {
-		const heard = Promise.withResolvers<McpToolResult>();
-
-		const mod = load([never], undefined, undefined, {
-			hold: "unheld",
-			terminal: () => heard.promise,
-		});
-
-		void mod.turn();
-		// The settings hook's call didn't reach the mod's check in time, so the mod stood down.
-		await mod.ask();
-		const before = mod.hookAsked();
-
-		const late = mod.settingsHook(BASH);
-		await settled();
-		expect(mod.hookAsked()).toBe(before);
-
-		heard.resolve(TAKEN);
-		await late;
-		expect(mod.hookAsked()).toBe(before + 1);
-		expect(mod.calls).toEqual([]);
 	});
 });
 

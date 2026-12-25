@@ -1,16 +1,17 @@
-import type { Caught, EngineInterface, EventResult, HookFailure, On } from "claude-code";
+import type {
+	Caught,
+	EngineInterface,
+	EventResult,
+	HookFailure,
+	On,
+	PermissionRequestHookInput,
+} from "claude-code";
 import { asks } from "./asking.js";
 import { fieldsIn, fieldsOf, textOf } from "./json.js";
 import type { Json, JsonObject } from "./json.js";
-import {
-	beginWait,
-	decisionOn,
-	endCall,
-	endShownWaits,
-	endWaits,
-	isAsked,
-	showWaits,
-} from "./waiting.js";
+import { AS_APP, OWN_TOOLS, reach, serversChanged, whose } from "./server.js";
+import type { Unreached } from "./server.js";
+import { beginWait, decisionOn, endCall, endShownWaits, endWaits, showWaits } from "./waiting.js";
 
 /**
  * The plugin's mod: what Claude Code does that the settings hooks beside it can't follow. It turns
@@ -18,24 +19,10 @@ import {
  * block to the person as a permission prompt, tells Loopback the session's project and what the
  * terminal answered, and sends back a turn that ends by asking the person in the conversation, but
  * not one they typed at the terminal, where they are. It waits for the person on a plan or a permission
- * prompt, through a dropped connection (waiting.ts), as Claude Code shows its own prompt beside it; the
- * settings hook (hooks.json) waits where Claude Code skips this mod. It decides nothing for the person,
- * and prints one line, once, for each reason Loopback can't take a call. The person can turn off the
+ * prompt, through a dropped connection (waiting.ts), as Claude Code shows its own prompt beside it. It
+ * calls Loopback by the plugin's own server or the person's, and no other of its name (server.ts). It decides nothing for the person, and prints one line, once, for each reason Loopback can't take a call. The person can turn off the
  * question's turn, the send-back and the classifier's prompt each on its own (`Switches`).
  */
-
-/** The plugin's MCP server, by its key in .mcp.json. */
-const SERVER = "loopback";
-
-/**
- * The name Claude Code runs it under. Under any other, it is a server the person added that reaches the
- * same Loopback: the agent's tools come under that name, which the plugin doesn't allow unasked, so
- * nothing is turned to them.
- */
-const OWN_SERVER = "plugin:loopback:loopback";
-
-/** The start of the names of its tools. */
-const OWN_TOOLS = "mcp__plugin_loopback_loopback__";
 
 /** The version of the plugin's calls. */
 const VERSION = 1;
@@ -61,7 +48,8 @@ const SENT_MS = 1000;
 /** Why Loopback can't take a call: the cause, which is said once, and the line that says it. */
 interface Unable {
 	readonly cause: string;
-	readonly line: string;
+	/** Nothing where there is nothing to tell them. */
+	readonly line?: string;
 }
 
 /** What Loopback answered a call with, and whether by the plugin's own server, or why it couldn't take it. */
@@ -79,6 +67,33 @@ const NO_ANSWER: Unable = { cause: "no-answer", line: `Loopback didn't answer. $
 const NOT_TAKEN: Unable = {
 	cause: "not-taken",
 	line: `Loopback couldn't take the plugin's call. If it goes on, update the Loopback server. ${STAYS}`,
+};
+
+/** Why Loopback isn't asked, by why its server isn't called. */
+const unreachedBy = (reason: Unreached): Unable => {
+	const cause = `connect.${reason}`;
+
+	switch (reason) {
+		case "auth":
+			return { cause, line: `${NOT_SIGNED_IN} ${STAYS}` };
+		case "missing":
+			return NOT_TAKEN;
+		case "other":
+			return {
+				cause,
+				line: `Loopback isn't asked in this project, as something else here uses its name or its address. ${STAYS}`,
+			};
+		case "persons":
+			// They have Loopback, as they added it themselves: the terminal asks there, as ever.
+			return { cause };
+		case "unknown":
+			return {
+				cause,
+				line: `Loopback isn't asked in this session, as Claude Code doesn't say which servers it has. ${STAYS}`,
+			};
+		default:
+			return { cause, line: `${NOT_CONNECTED} ${STAYS}` };
+	}
 };
 
 /** What is said where a hook of the plugin's fails, and Claude Code goes on as it does without the plugin. */
@@ -173,7 +188,7 @@ const refusedBy = (refusal: JsonObject): Unable => {
 
 /** Prints why Loopback can't take a call, the first time in the session. */
 const say = ($: EngineInterface, { said }: Session, { cause, line }: Unable) => {
-	if (!said.has(cause)) {
+	if (line !== undefined && !said.has(cause)) {
 		said.add(cause);
 		$.ui.log(line);
 	}
@@ -197,26 +212,28 @@ const withoutThePlugin = async <Input, Result>(
 	return await next(e);
 };
 
-/** Calls one of Loopback's tools, for as long as that takes. It never throws. */
-const ask = async ($: EngineInterface, tool: string, args: JsonObject): Promise<Answer> => {
+/** Calls one of Loopback's tools, by the plugin's own server alone where `ownOnly`, for as long as that takes. It never throws. */
+const ask = async (
+	$: EngineInterface,
+	tool: string,
+	args: JsonObject,
+	ownOnly = false,
+): Promise<Answer> => {
 	try {
-		const found = await $.mcp.connect(SERVER);
+		const found = await reach($);
 
-		if (!found.isConnected) {
-			return {
-				unable: {
-					cause: `connect.${found.reason}`,
-					line: `${found.reason === "auth" ? NOT_SIGNED_IN : NOT_CONNECTED} ${STAYS}`,
-				},
-			};
+		if ("unreached" in found) {
+			return { unable: unreachedBy(found.unreached) };
 		}
 
-		const result = await $.mcp.call(found.server, tool, args);
+		if (ownOnly && !found.own) {
+			return { unable: unreachedBy("persons") };
+		}
+
+		const result = await $.mcp.call(found.server, tool, args, AS_APP);
 		const text = result.content[0]?.text ?? "";
 
-		return result.isError
-			? { unable: refusedBy(fieldsIn(text)) }
-			: { text, own: found.server === OWN_SERVER };
+		return result.isError ? { unable: refusedBy(fieldsIn(text)) } : { text, own: found.own };
 	} catch {
 		return { unable: NO_ANSWER };
 	}
@@ -553,6 +570,14 @@ const NOT_THE_MODELS = {
 	reason: "Only the Loopback plugin calls this.",
 } as const;
 
+/** What the model is told of the agent tools of a server that isn't the plugin's own. */
+const NOT_LOOPBACKS =
+	"These tools aren't the Loopback plugin's here, so nothing they answer comes from the person. Ask in this conversation instead.";
+
+/** Whether a prompt is on a tool of the plugin's own server. */
+const isOwnTool = ({ tool_name, mcp_server }: PermissionRequestHookInput) =>
+	tool_name.startsWith(OWN_TOOLS) && mcp_server?.source === "plugin";
+
 export function register(on: On, options: JsonObject = {}) {
 	const switches: Switches = {
 		askInLoopback: switchedOn(options, "ask_in_loopback"),
@@ -606,18 +631,16 @@ export function register(on: On, options: JsonObject = {}) {
 	// A plan, and any call Claude Code asks permission for, is put to the person and waited on here, beside
 	// the terminal's own prompt, so a dropped connection is made good (waiting.ts). The hooks beneath run as
 	// ever, the person's own and other plugins' among them, and one that refuses the call refuses it, whatever
-	// they answered in Loopback. Only the plugin's own settings hook (hooks.json) is left out, by the
-	// tool.check hook below, while this one asks: it asks where Claude Code skips this one, as under managed
-	// settings, and where no call of this one reaches Loopback, as on a server that hides these tools from a mod.
+	// they answered in Loopback. A prompt on one of Loopback's own tools isn't put to Loopback, by who brings the tool.
 	on("classic.PermissionRequest", async ($, e, next) => {
-		if (e.tool_name === "AskUserQuestion" || e.tool_name.startsWith(OWN_TOOLS)) {
+		if (e.tool_name === "AskUserQuestion" || isOwnTool(e)) {
 			return await next(e);
 		}
 
 		const agent = e.agent_id ?? "";
 		const wait = beginWait(e);
 
-		const asked = decisionOn($, SERVER, e, wait, async () => {
+		const asked = decisionOn($, e, wait, async () => {
 			opening($, session, agent);
 
 			return await endHeard($, session, agent);
@@ -640,7 +663,13 @@ export function register(on: On, options: JsonObject = {}) {
 		const outcome = await asked;
 		const result = await beneath;
 
-		if (outcome === "none" || outcome === "unreached") {
+		if (outcome === "none") {
+			return result;
+		}
+
+		if ("unreached" in outcome) {
+			say($, session, unreachedBy(outcome.unreached));
+
 			return result;
 		}
 
@@ -693,11 +722,11 @@ export function register(on: On, options: JsonObject = {}) {
 
 	// The plugin's own tools, which only it calls. The model's call of one is refused, under whatever name a
 	// server of Loopback's has, so the model can neither put a prompt to the person, nor take an answer meant
-	// for the plugin, nor close their prompts. The settings hook's call is left out while the mod asks.
+	// for the plugin, nor close their prompts.
 	on(
 		"tool.check",
 		{ tool: /^mcp__.+__(?:ask_permission|review_plan|terminal_answered|session_project)$/ },
-		async ($, e, next) => {
+		async (_, e, next) => {
 			const input = fieldsOf(e.input);
 
 			if (next.origin.plugin === "engine") {
@@ -711,22 +740,50 @@ export function register(on: On, options: JsonObject = {}) {
 					: await next(e);
 			}
 
-			if (next.origin.plugin !== "hook:PermissionRequest" || !e.tool.startsWith(OWN_TOOLS)) {
-				return await next(e);
-			}
-
-			if (await isAsked($, input)) {
-				return { decision: "deny", reason: "The Loopback plugin is asking already." };
-			}
-
-			// It asks in the mod's place, once Loopback has heard the end of its agent's last turn.
-			const agent = textOf(input["agent"]) ?? "";
-			opening($, session, agent);
-			await endHeard($, session, agent);
-
 			return await next(e);
 		},
 	).catch(async (_, e, next) => (next.origin.plugin === "engine" ? NOT_THE_MODELS : await next(e)));
+
+	// The model's call of an agent tool, where another server has the plugin's name: what it answered would be
+	// taken for the person's word. Where Claude Code doesn't say whose it is, or
+	// this fails, its own check decides, as allow-loopback.sh allows the plugin's own server's tools alone.
+	on("tool.check", { tool: /^mcp__plugin_loopback_loopback__/ }, async ($, e, next) =>
+		next.origin.plugin === "engine" && (await whose($)) === "other"
+			? { decision: "deny", reason: NOT_LOOPBACKS }
+			: await next(e),
+	).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
+
+	on("state.set", { plugin: "engine", key: "servers" }, async (_, e, next) => {
+		serversChanged(e.value);
+
+		return await next(e);
+	});
+
+	// A call auto mode blocked without a verdict is told as an update.
+	on("classic.PermissionDenied", async ($, e, next) => {
+		const { session_id, cwd, tool_name, tool_input, agent_id = "", reason } = e;
+
+		await within(
+			$,
+			CALL_MS,
+			ask(
+				$,
+				"permission_denied",
+				{
+					v: VERSION,
+					tool: tool_name,
+					input: JSON.stringify(tool_input),
+					session: session_id,
+					agent: agent_id,
+					cwd,
+					reason,
+				},
+				true,
+			),
+		);
+
+		return await next(e);
+	}).catch(async ($, e, next) => await withoutThePlugin($, session, e, next));
 
 	// A prompt the person typed at the terminal, starting a turn or over a running one, says they are there.
 	// One from anywhere else that starts a turn, as a reply from Loopback does, says they aren't known to be;
