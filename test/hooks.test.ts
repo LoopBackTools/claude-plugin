@@ -440,10 +440,10 @@ describe("the MCP server the plugin brings", () => {
 		}
 	});
 
-	it("comes with plugin 0.11.2, the version the CHANGELOG gives", () => {
+	it("comes with plugin 0.11.3, the version the CHANGELOG gives", () => {
 		const changelog = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
 
-		expect(manifest.version).toBe("0.11.2");
+		expect(manifest.version).toBe("0.11.3");
 		expect(changelog).toContain(`The Claude Code plugin is ${manifest.version}.`);
 	});
 });

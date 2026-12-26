@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.3 (unreleased)
+
+The Claude Code plugin is 0.11.3. Run both commands, then restart Claude Code:
+
+```sh
+claude plugin marketplace update loopback
+claude plugin update loopback@loopback
+```
+
+- Where another hook stops a call just as you allow it in Loopback, your Allow is no longer passed on.
+
 ## 0.11.2 (2026-12-25)
 
 This is a security update. The Claude Code plugin is 0.11.2. Run both commands, then restart Claude Code:
