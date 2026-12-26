@@ -520,13 +520,13 @@ const doneWithin = async ($: EngineInterface, ms: number, done: Promise<boolean>
 /** Whether a decision refuses its call. */
 const denies = (decision: JsonObject | undefined) => decision?.["behavior"] === "deny";
 
+/** Whether one of the hooks beneath stopped the call or the turn. */
+const isStopped = ({ block, preventContinuation }: EventResult<"classic.PermissionRequest">) =>
+	block !== undefined || preventContinuation === true;
+
 /** Whether the hooks beneath leave the person nothing to decide: one decided, or stopped the call or the turn. */
-const isSettled = ({
-	decision,
-	block,
-	preventContinuation,
-}: EventResult<"classic.PermissionRequest">) =>
-	decision !== undefined || block !== undefined || preventContinuation === true;
+const isSettled = (result: EventResult<"classic.PermissionRequest">) =>
+	result.decision !== undefined || isStopped(result);
 
 /** Whether a JSON value is a list. */
 const isList = (value: Json | undefined): value is ReadonlyArray<Json> => Array.isArray(value);
@@ -538,7 +538,8 @@ const rulesOf = ({ updatedPermissions }: JsonObject): ReadonlyArray<Json> =>
 /**
  * What the hooks beneath said with the person's `decision`: a refusal of either side's stands, and of two
  * allows, what another hook rewrote stands, but for a plan, where the plan the person approved stands,
- * notes from their review and all; and both sides' rules are added. Whatever else a hook said is kept.
+ * notes from their review and all; and both sides' rules are added. Whatever else a hook said is kept. Of
+ * a call or a turn a hook stopped, the person's allow is left out, rules and all.
  */
 const merged = (
 	result: EventResult<"classic.PermissionRequest">,
@@ -546,6 +547,10 @@ const merged = (
 	isPlan: boolean,
 ): EventResult<"classic.PermissionRequest"> => {
 	const { decision: other } = result;
+
+	if (isStopped(result) && !denies(decision)) {
+		return result;
+	}
 
 	if (other === undefined || denies(decision)) {
 		return denies(other) ? result : { ...result, decision };

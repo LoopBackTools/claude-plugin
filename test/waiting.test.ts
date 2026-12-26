@@ -746,6 +746,34 @@ describe("the hooks beneath the mod's", () => {
 			{ decision: { behavior: "deny", message: "Not here." }, stopReason: "Why." },
 		],
 		[
+			"another's block beats their allow",
+			{ behavior: "allow" },
+			{ block: "Not here." },
+			{ block: "Not here." },
+		],
+		[
+			"another's stop beats their allow",
+			{ behavior: "allow" },
+			{ preventContinuation: true, stopReason: "Stop." },
+			{ preventContinuation: true, stopReason: "Stop." },
+		],
+		[
+			"their allow adds nothing to a call one hook allows and another stops",
+			{ behavior: "allow", updatedPermissions: [{ type: "setMode" }] },
+			{ decision: { behavior: "allow" }, block: "Not here." },
+			{ decision: { behavior: "allow" }, block: "Not here." },
+		],
+		[
+			"their deny is given beside another's stop",
+			{ behavior: "deny", message: "No." },
+			{ preventContinuation: true, stopReason: "Stop." },
+			{
+				decision: { behavior: "deny", message: "No." },
+				preventContinuation: true,
+				stopReason: "Stop.",
+			},
+		],
+		[
 			"another's refusal is the one given, where both refuse",
 			{ behavior: "deny", message: "No." },
 			{ decision: { behavior: "deny", message: "Not here." } },
