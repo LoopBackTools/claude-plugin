@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.3 (unreleased)
+## 0.11.3 (2026-12-27)
 
 The Claude Code plugin is 0.11.3. Run both commands, then restart Claude Code:
 
